@@ -151,10 +151,15 @@ takes it and the gain is left alone. Without it a single understeering corner
 would teach the model that the truck steers badly everywhere.
 
 Clips never record the learned gain (a new clip field bumps `CONSENT_VERSION`),
-so replay re-derives it with `clip_replay.ego_path_replay`, which runs the
-learner over the whole clip before the first tick. Live has been learning for
-far longer than an 11 second window; starting replay from the prior would
-replay a colder model than the one that made the recorded decisions.
+so replay re-derives it with `clip_replay.ego_path_replay` before the first tick.
+It takes the weighted geometric mean of ratios accepted by the live learner
+over the whole clip once their effective learning time covers two learn
+windows. Each frame's weight is the live learner's update fraction. With less
+evidence, replay keeps the ordinary slow learner's estimate. Windows overlap,
+so a brief stretch of turning can add many samples without providing much
+independent evidence. The bus in `8aefa3a2` had 39 accepted samples but only
+0.40 s of effective learning time. Using those samples alone delayed its
+grip-cap onset.
 
 ### What it did to the corpus
 

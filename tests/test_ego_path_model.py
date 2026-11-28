@@ -183,6 +183,25 @@ def test_warm_gain_recovers_the_vehicle_gain_from_a_clip():
     assert abs(warm_gain(samples) - 0.12) < 0.02
 
 
+def test_warm_gain_does_not_shrink_sustained_gentle_steering_toward_prior():
+    gain, steer, speed = 0.14, 0.03, 16.0
+    samples = [(100.0 + i * _DT, gain * steer * speed * i * _DT, speed, steer)
+               for i in range(120)]
+    assert math.isclose(warm_gain(samples), gain, abs_tol=1e-8)
+
+
+def test_warm_gain_keeps_slow_learner_when_evidence_is_sparse():
+    # This supplies about 0.42 s of effective time, between one and two windows.
+    gain, steer, speed = 0.14, 0.03, 16.0
+    samples = [(100.0 + i * _DT, gain * steer * speed * i * _DT, speed, steer)
+               for i in range(48)]
+    model = EgoPathModel()
+    for sample in samples:
+        model.step(*sample)
+    assert gain < model.gain < model.params.gain_prior
+    assert warm_gain(samples) == model.gain
+
+
 def test_reset_keeps_a_gain_that_still_describes_the_vehicle():
     model = EgoPathModel(params=EgoPathParams())
     for i in range(4):

@@ -217,7 +217,7 @@ class EgoPathModel:
             return None
         return _wrap(yaw_now - oldest[1]) / dt / v_mean
 
-    def _learn(self, t_kin: float) -> None:
+    def _learn(self, t_kin: float) -> tuple[float, float] | None:
         """Slow log-space EMA of measured/commanded curvature ratio."""
         p = self.params
         window = [s for s in self._hist if t_kin - s[0] <= p.learn_window_s]
@@ -247,8 +247,10 @@ class EgoPathModel:
         dt = window[-1][0] - window[-2][0]
         weight = min(1.0, abs(steer_mean) / p.learn_ref_steer)
         alpha = min(1.0, (dt / max(p.learn_tau_s, 1e-3)) * weight)
-        log_gain = math.log(self.gain) + alpha * (math.log(ratio) - math.log(self.gain))
+        log_ratio = math.log(ratio)
+        log_gain = math.log(self.gain) + alpha * (log_ratio - math.log(self.gain))
         self.gain = min(GAIN_MAX, max(GAIN_MIN, math.exp(log_gain)))
+        return log_ratio, alpha
 
     def _kappa_cmd_ref(self, window_s: float) -> float:
         """Commanded curvature averaged over the measurement window.
@@ -331,19 +333,33 @@ class EgoPathModel:
         return self._cap_ema
 
 
+class _WarmGainProbe(EgoPathModel):
+    log_sum: float = 0.0
+    total_weight: float = 0.0
+
+    def _learn(self, t_kin: float) -> tuple[float, float] | None:
+        sample = super()._learn(t_kin)
+        if sample is not None:
+            log_ratio, weight = sample
+            self.log_sum += weight * log_ratio
+            self.total_weight += weight
+        return sample
+
+
 def warm_gain(
     samples: list[tuple[float, float, float, float]],
     params: EgoPathParams | None = None,
 ) -> float:
     """Gain a live session would already hold, estimated from a whole clip.
 
-    Replay seeds the model with this instead of the prior, because a live truck
-    has been learning for far longer than an 11 second window. Deterministic and
-    non-causal on purpose; clips never record the learned value (adding a clip
-    field bumps CONSENT_VERSION).
+    Average accepted observations in log space after two windows of effective
+    learning time. With sparse evidence use the normal slow learner.
     """
     p = params or EgoPathParams()
-    probe = EgoPathModel(params=p)
+    probe = _WarmGainProbe(params=p)
     for t_kin, yaw_rad, speed, steer in samples:
         probe.step(t_kin, yaw_rad, speed, steer)
-    return probe.gain
+    effective_time_s = probe.total_weight * max(p.learn_tau_s, 1e-3)
+    if not probe.total_weight or effective_time_s < 2.0 * p.learn_window_s:
+        return probe.gain
+    return min(GAIN_MAX, max(GAIN_MIN, math.exp(probe.log_sum / probe.total_weight)))
