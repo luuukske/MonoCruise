@@ -1438,8 +1438,9 @@ class _PanelWidget(QWidget):
                     draw_vehicle = False
                 # Shown only with the distance lines, so only while the ACC option is on.
                 close_veh = p._close_warn and draw_vehicle
+                veh_pm = self._tinted(icon, QColor(WARN_COLOR)) if close_veh else tinted
                 self._paint_icon_lines(
-                    pa, tinted, icon_x, icon_y, icon_sz, sc, ic,
+                    pa, veh_pm, icon_x, icon_y, icon_sz, sc, ic,
                     lines_distance, lines_truck, draw_vehicle,
                     p._last_locked_acc_truck, close_veh,
                 )
@@ -1473,7 +1474,7 @@ class _PanelWidget(QWidget):
         close_warn: bool = False,
     ):
         n = max(1, min(4, distance_to_lead))
-        # Close-follow warning: the vehicle jumps to the closest slot in its own colour over the wanted-gap lines,
+        # Close-follow warning: the vehicle turns orange and jumps to the closest slot over the wanted-gap lines,
         # and an orange triangle stands on the closest line. The gap setting moves only the lines meanwhile.
         n_veh = 1 if close_warn else n
         lw = int(4 * sc)
@@ -2037,7 +2038,7 @@ if __name__ == "__main__":
         print("  v = lead_vehicle_speed (cycle: None/60/80/96/110)")
         print("  k = lane lines (cycle off/disabled/standby)   w = lane warning (cycle none/left/right)")
         print("  r = lane warning is an alert (unsafe lane, blinking red)")
-        print("  c = close-follow warning (vehicle in the closest slot, orange triangle on the closest line)")
+        print("  c = close-follow warning (orange vehicle in the closest slot, orange triangle on the closest line)")
         print("  h = help   q = quit")
         print(f"\n  Now: mode={state['cc_mode']!r} enabled={state['cc_enabled']} "
               f"locked={state['acc_locked']} acc={state['acc_enabled']} truck={state['acc_truck']} "

@@ -1,4 +1,4 @@
-"""CC panel close-follow warning: vehicle in the closest slot over the wanted-gap lines, an orange triangle."""
+"""CC panel close-follow warning: orange vehicle in the closest slot over the wanted-gap lines, an orange triangle."""
 from __future__ import annotations
 
 import pytest
@@ -108,9 +108,16 @@ def lines_only(no_triangle, monkeypatch):
 
 
 @pytest.mark.parametrize("truck", [False, True])
-def test_the_vehicle_keeps_its_colour(no_triangle, truck):
-    # Lukas, 2026-11-19: an orange vehicle read as a big error; the triangle alone says "watch out, you're close".
-    assert _pixels(_render(no_triangle, close_warn=True, acc_truck=truck), _orange) == []
+@pytest.mark.parametrize("cc_enabled, own_colour", [(True, _blue), (False, _white)])
+def test_the_vehicle_turns_orange(no_triangle, truck, cc_enabled, own_colour):
+    # Lukas, 2026-11-28: with the triangle alone testers could not tell the warning was there.
+    p = no_triangle
+    plain = _render(p, distance_to_lead=1, acc_truck=truck, cc_enabled=cc_enabled)
+    warned = _render(p, distance_to_lead=1, close_warn=True, acc_truck=truck, cc_enabled=cc_enabled)
+    vehicle = set(_icon(p, plain, own_colour)) - set(_icon(p, warned, own_colour))
+    orange = set(_icon(p, warned, _orange))
+    assert orange <= vehicle, "only the vehicle turns orange, the lines keep their colour"
+    assert len(orange) > len(vehicle) / 2, "the vehicle is orange, not only its edge (antialiased pixels blend)"
 
 
 @pytest.mark.parametrize("truck", [False, True])

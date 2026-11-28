@@ -1878,7 +1878,7 @@ Agent-facing copy of these rules also lives in the top-level `AGENTS.md` (keep t
 
 A display flag for drivers who sit very close behind the lead, with cruise
 control engaged or not. It is not a control input: the gap law, the overlays
-and AEB never read it. The cruise control panel moves the tracked vehicle
+and AEB never read it. The cruise control panel turns the tracked vehicle orange, moves it
 to the closest slot and stands an orange warning triangle on the closest line in front of it while it is set
 (`ui/cc_panel/README.md`).
 
