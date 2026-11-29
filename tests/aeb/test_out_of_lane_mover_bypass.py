@@ -1,8 +1,8 @@
 """The mover lane-entry scan outranks OOLP's follow-flag and line-of-sight bypasses a full lane over.
 
 README "OutOfLaneParallelFilter", mover lane-entry scan, the bypasses: a co-directional mover
-at 45 km/h or more, within 18 degrees of ego's heading and a lane off ego's arc by the circle
-and the straight line, is judged by the scan even while follow-flagged or on a near LOS line.
+at 45 km/h or more, within 23 degrees of ego's heading and a lane off ego's predicted arc (its
+circle while ego turns), is judged by the scan even while follow-flagged or on a near LOS line.
 """
 from __future__ import annotations
 

@@ -384,6 +384,10 @@ class AEBCalibration:
     oncoming_gate_wide_min_speed_ms: float = 14.0
     oncoming_gate_wide_opposite_lane: bool = False
     oncoming_gate_wide_range_m: float = 45.0
+    # A parallel oncoming car (fwd_dot at most -this) this far (m, 0 off) off ego's line and
+    # circle: its pose outranks the measured line (README OppositeLaneFilter, oncoming pose).
+    oncoming_pose_led_m: float = 4.5
+    oncoming_pose_min_dot: float = 0.95
     # TMP car coming at ego on TmpCrossTrafficFilter: a crosser down to this fwd_dot, a head-on car
     # only within this many metres of ego's path (README avoidability gate, TMP crossing scope).
     avoidability_gate_tmp_cross: bool = True

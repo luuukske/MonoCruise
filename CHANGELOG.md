@@ -18,7 +18,7 @@ renames it to the released version and starts a fresh `[Unreleased]` above it.
 ### Fixed
 
 #### Automatic Emergency Braking (AEB)
-- **Braking for vehicles a lane or more beside you**: AEB could brake for a vehicle driving in another lane, or one ending its lane change in the next lane, because it guessed that vehicle's path too far ahead. It now trusts that guess for a shorter time, so a cut-in from further over is braked for a moment later.
+- **Braking for vehicles a lane or more beside you**: AEB could brake for a vehicle driving in another lane, one ending its lane change in the next lane, or an oncoming car passing in its own lane, because it trusted their wobbly measured path too much. It now trusts that guess for a shorter time and judges a straight oncoming car a lane over by where it is, so a cut-in from further over is braked for a moment later.
 
 ## [1.2.0-preview.1] - 2026-11-26
 **HIGHLY EXPERIMENTAL**: expect hard braking from both ACC and AEB when not seeing any danger. **USE V1.2 EARLY PREVIEWS WITH CARE!**

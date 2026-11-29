@@ -1,4 +1,5 @@
-"""Lane-entry scan paths for OutOfLaneParallelFilter (README OutOfLaneParallelFilter, mover scan)."""
+"""Lane-entry scan paths for OutOfLaneParallelFilter and the oncoming pose test (README
+OutOfLaneParallelFilter, mover scan; OppositeLaneFilter, oncoming pose)."""
 
 from __future__ import annotations
 
@@ -37,8 +38,8 @@ def _lateral_closing_ms(ctx: "FilterContext") -> float:
 
 
 def far_lane_mover(ctx: "FilterContext", cal: AEBCalibration, bypass: str) -> bool:
-    """A co-directional mover a lane off ego's arc by circle and line, when the scan outranks
-    the OOLP ``bypass`` ("follow" or "los")."""
+    """A co-directional mover a lane off ego's predicted arc (its circle while ego turns), when the
+    scan outranks the OOLP ``bypass`` ("follow" or "los")."""
     on = cal.out_of_lane_mover_follow_scan if bypass == "follow" else cal.out_of_lane_mover_los_scan
     if (not on or cal.out_of_lane_mover_scan_s is None or not ctx.co_directional
             or ctx.abs_v_speed * 3.6 < max(cal.out_of_lane_mover_bypass_min_kmh, 3.6 * cal.sweep_pass_max_target_speed)
@@ -52,6 +53,21 @@ def far_lane_mover(ctx: "FilterContext", cal: AEBCalibration, bypass: str) -> bo
         return True
     # A lead round a bend sits far off ego's straight line but on its circle.
     return abs(arc.radius - math.hypot(x - arc.center_x, z - arc.center_z)) >= cal.out_of_lane_mover_scan_min_d_m
+
+
+def oncoming_pose_clear(ctx: "FilterContext", cal: AEBCalibration) -> bool:
+    """A parallel oncoming car a lane off ego's straight line and its circle (README oncoming pose)."""
+    lane = cal.oncoming_pose_led_m
+    if (lane <= 0.0 or not (ctx.head_on or ctx.near_head_on) or ctx.abs_v_speed < 3.0
+            or abs(-ctx.dx * ctx.ego_fwd_z + ctx.dz * ctx.ego_fwd_x) < lane
+            or ctx.fwd_dot > -cal.oncoming_pose_min_dot):
+        return False
+    arc, x, z = ctx.ego_arc, ctx.v.position.x, ctx.v.position.z
+    if project_to_ego_arc(arc, x, z)[1] < lane:
+        return False
+    if getattr(arc, "bent", False) or arc.is_straight:
+        return True
+    return abs(arc.radius - math.hypot(x - arc.center_x, z - arc.center_z)) >= lane
 
 
 def scan_arcs(ctx: "FilterContext", cal: AEBCalibration,

@@ -468,6 +468,34 @@ The whole stage runs inside the avoidability gate's oncoming scope (below):
 a drop of a car whose measured line closes through ego's width ends at the
 braking deadline.
 
+**Oncoming pose (2026-11-29, Lukas; not yet confirmed in game).** A parallel
+oncoming car (`fwd_dot <= -oncoming_pose_min_dot`, -0.95) that sits
+`oncoming_pose_led_m` (4.5 m) or more off ego's straight line, off ego's arc
+(`project_to_ego_arc`) and, while ego turns, off its circle is judged by its
+pose: `oncoming_pose_clear` (`core/aeb/mover_scan.py`) counts as a measured clear
+in the body-separation test, and the avoidability gate's oncoming scope does not
+release it. Mostly TruckersMP cars passing in the next lane, where a 0.6 s fit of
+the netcode's positions reads a line through ego. Corpus without a map, against
+`fccd6ce`: 11 false-brake clips cleared, `a77a2a81` (sev 3, a real but minor
+threat) and `e9d61021` (sev 2, accepted) lost, `f159b6da` (sev 5) brakes 0.55 s
+later inside its 0.95 s window, every other positive within 0.08 s. Replayed with
+the local map: 7 cleared, `a77a2a81` lost, `7c255f8d` (sev 3) 0.41 s later, still
+inside its window, `f159b6da` unchanged. Measured and not kept: 3.9 m (15 cleared, also lost `f173fc47`, sev 5, a real threat, and
+`3fa195fd`; `a9da39b8` 0.48 s late), and the circle alone (22 cleared, 20 lost:
+it also took cars straight ahead of a turning ego). Lukas's review of the class
+(`review_oncoming_2026-11-29.txt`) found real threats from 5 to 6.5 m to the side
+(`d4c77493`, `dfec7c86`). Both still brake at the same tick: `d4c77493` was angled
+and then inside 4.5 m, and `dfec7c86`, which the test clears, is braked through
+the stage's other tests. So do not widen the heading band or lower the distance
+without a corpus run and that review. With the
+map the lane keep stage does not separate this class either: the false brakes
+that pass every lane keep gate have the same room and free margin as about 16
+positives. Nor does the sender's own SDK velocity (radar §19) in place of the 0.6 s
+position fit (67 TruckersMP clips carrying it): its line sits a median 0.25 m from
+the pose heading's, predicts the pass no better (2.66 against 2.86 m median
+error), and as a clear test at the body bar plus 1 m it cleared 6 more false-brake
+clips for `98f3cf6e` and `dbf66b2f`, a car that turned into ego.
+
 **Shared bend beats the `|lat|` collapse.** `|lat|` is measured against ego's
 straight-ahead axis, so mid-corner it sweeps through zero on *every* oncoming
 pass while the arc offset stays a full lane wide. That is what made clip
@@ -951,7 +979,8 @@ or that someone steers clear. `build_pipeline` wraps the stage in
 for `oncoming_drifting_in`: `head_on` or `near_head_on`, the measured CBDR line
 inside ego's own half width (`d_miss <= ego_hw`, stricter than the body test
 the stationary scope uses) and still closing (`d_miss_rate <=
-oncoming_gate_dmiss_rate_mps`, -1.0 m/s). The other three rows of the table
+oncoming_gate_dmiss_rate_mps`, -1.0 m/s), unless the oncoming pose test
+(`OppositeLaneFilter`, above) clears the car. The other three rows of the table
 apply unchanged. Corpus (927 scored clips, 2026-10-08): -148.78 to -189.82;
 `c84e4989`, `9cc70333`, `0075fd8c` late to TP, `c3f71053` quality 0.09 to
 0.55, no TP lost, and six oncoming passes TN to FP, each a single brake of

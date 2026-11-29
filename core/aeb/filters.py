@@ -17,7 +17,7 @@ from core.radar.ego_path import ego_curvature_from_history
 from core.aeb.calibration import AEBCalibration
 from core.aeb.cross_zone import _apply_cross_zone, _cross_zone_padding
 from core.aeb.one_euro import OneEuroFilter
-from core.aeb.mover_scan import far_lane_mover, scan_arcs
+from core.aeb.mover_scan import far_lane_mover, oncoming_pose_clear, scan_arcs
 from core.aeb.lane_frame import (
     Lane, project_to_ego_arc, classify, in_lane_closing, shares_bend,
     _any_body_in_ego_lane, _any_body_ahead_in_ego_lane, _body_centreline_d_abs,
@@ -614,7 +614,7 @@ class OppositeLaneFilter:
         clear_bar = ctx.ego_hw + v_hw_coll
         closing_into = oncoming_closing_into(ctx, cal, d_abs=d_abs)
         measured_clear = (
-            ctx.d_miss is None
+            ctx.d_miss is None or oncoming_pose_clear(ctx, cal)
             or bend_miss(ctx) >= clear_bar * cal.oncoming_body_sep_miss_scale
         )
         soft = cal.oncoming_body_sep_soft_m
