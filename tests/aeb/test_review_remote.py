@@ -148,3 +148,58 @@ def test_a_finished_clip_still_queued_is_kept(tmp_path):
     client = _FakeClient(states={"aaaa0001": Claim(state="done", by="you", mine=True)})
     assert pull_batch(client, store, outbox=outbox).pruned == 0
     assert len(store.list_clips()) == 1
+
+
+class _RetiringClient(_FakeClient):
+    """The server retires an old-build batch clip only when the batch is called."""
+
+    def __init__(self, retire: str, **kw) -> None:
+        super().__init__(**kw)
+        self._retire = retire
+        self._batched = False
+
+    def batch(self):
+        self._batched = True
+        return super().batch()
+
+    def states(self, ids):
+        out = super().states(ids)
+        if self._batched and self._retire in ids:
+            out[self._retire] = Claim(state="done", by="retired")
+        return out
+
+
+def test_a_retired_clip_goes_in_the_same_sync_and_others_tags_stay(tmp_path):
+    store = ClipStore(root=tmp_path / "review")
+    for cid in ("aaaa0001", "cccc0003"):
+        store.write(_make_clip(clip_id=cid))
+    client = _RetiringClient(
+        "aaaa0001", states={"cccc0003": Claim(state="done", by="intake")},
+        batch=["bbbb0002"], clips={"bbbb0002": serialize_clip(_make_clip(clip_id="bbbb0002"))},
+    )
+    result = pull_batch(client, store, outbox=Outbox(tmp_path / "outbox.json"))
+    assert (result.error, result.saved, result.pruned, result.retired) == (None, 1, 0, 1)
+    ids = {store.peek_metadata(i.path).clip_id for i in store.list_clips()}
+    assert ids == {"bbbb0002", "cccc0003"}
+
+
+def test_a_retired_clip_still_queued_is_kept(tmp_path):
+    store = ClipStore(root=tmp_path / "review")
+    store.write(_make_clip(clip_id="aaaa0001"))
+    outbox = Outbox(tmp_path / "outbox.json")
+    outbox.add("aaaa0001", {"class": "fp", "severity": 2}, "p")
+    client = _FakeClient(states={"aaaa0001": Claim(state="done", by="retired")})
+    assert pull_batch(client, store, outbox=outbox).retired == 0
+    assert len(store.list_clips()) == 1
+
+
+def test_a_retired_clip_blocks_a_reviewer_and_reads_free_to_lukas():
+    retired = _FakeClient().claim_of({"state": "done", "by": "retired"})
+    assert retired.blocks and "intake floor" in retired.describe()
+    lukas = ReviewClient("t" * 32, admin=True)
+    lukas.claims_table = lambda: {
+        "aaaa0001": {"by": "retired", "state": "done", "kind": "retired", "until": 0},
+        "bbbb0002": {"by": "r_aa", "state": "done", "kind": "batch", "until": 0},
+    }
+    states = lukas.states(["aaaa0001", "bbbb0002"])
+    assert set(states) == {"bbbb0002"}

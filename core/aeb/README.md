@@ -3546,6 +3546,18 @@ coordinates). A `should_trigger` window is `t_rel` from `t_mono`, in the review
 tool and in scoring, and the shift touches only `t_wall`, so a window set on a
 redacted copy fits the original (`tests/aeb/test_review_redaction.py`).
 
+**Old builds leave review.** Reviewers see only clips recorded at or above the
+intake floor, `min_client_version` in the ld-tech policy file (`1.2.0-preview.1`
+since 2026-11-29: most v1.1 clips showed problems already fixed, and there were
+far more than reviewers could tag). A batch never draws an older clip, the next
+batch call retires an open batch claim on one (claim marker `retired`, so the
+batch tops up from newer builds at once), and a reviewer cannot claim one,
+except to renew a claim already held, so a label already made still lands. The
+reviewer's sync deletes retired clips from the batch store. Lukas is not bound:
+to him a retired clip reads as free. Retiring is not a label: no clip is marked
+`ignore`, because labels stay human-only. Raising the floor later retires that
+build's clips the same way.
+
 **Own clips.** `--reviewer --own` opens the reviewer's own capture store. Debug
 keeps clips after upload under the same id, so claims dedupe against Lukas's
 pulled copy. A labelled clip the server never received goes up whole with its

@@ -133,6 +133,8 @@ def batch_text(res: BatchResult) -> str:
         return f"batch: {res.error}"
     text = (f"batch: {res.held} held, {res.saved} downloaded, {res.failed} failed, "
             f"{res.pruned} finished removed")
+    if res.retired:
+        text += f", {res.retired} from older builds removed (no longer reviewed)"
     if res.capped:
         text += f"; daily clip limit reached, {res.left} left for tomorrow"
     elif res.left:

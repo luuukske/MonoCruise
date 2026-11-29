@@ -448,3 +448,9 @@ def test_a_clip_rewritten_while_it_decoded_is_read_again(tmp_path, qapp):
         assert win._inflight == path or path in win._queue
     finally:
         win.close()
+
+
+def test_the_batch_line_counts_retired_clips_apart_from_finished_ones():
+    text = aeb_review_sync.batch_text(aeb_review_remote.BatchResult(held=1, saved=1, pruned=2, retired=3))
+    assert "2 finished removed" in text and "3 from older builds removed" in text
+    assert "older builds" not in aeb_review_sync.batch_text(aeb_review_remote.BatchResult(held=1))

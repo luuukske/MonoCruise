@@ -97,6 +97,8 @@ class Claim:
     def describe(self) -> str:
         if self.by == "intake":
             return "already tagged"
+        if self.by == "retired":
+            return "not reviewed any more: recorded on a build below the intake floor"
         who = "Lukas" if self.by == "lukas" else ("another reviewer" if self.by == "reviewer" else self.by)
         if self.mine:
             return "claimed by you" if self.state == "open" else "tagged by you"
@@ -185,7 +187,8 @@ class ReviewClient:
             now = time.time()
             for cid, row in self.claims_table().items():
                 live = row.get("state") == "done" or float(row.get("until") or 0) > now
-                if cid in wanted and live:
+                # Retirement from review binds reviewers only: to Lukas the clip is free.
+                if cid in wanted and live and row.get("by") != "retired":
                     out[cid] = self.claim_of(row)
             return out
         for i in range(0, len(ids), _IDS_PER_CALL):
@@ -318,6 +321,7 @@ class BatchResult:
     failed: int = 0
     pruned: int = 0
     error: str | None = None
+    retired: int = 0        # removed because the server retired them: from a build below the intake floor
     left: int = 0           # not tried: the daily clip cap was reached, or the sync stopped
     capped: bool = False
 
@@ -353,6 +357,22 @@ def _fetch_into(client: ReviewClient, store: ClipStore, cid: str) -> int | None:
     return None
 
 
+def _drop_finished(client: ReviewClient, store: ClipStore, local: dict[str, Path],
+                   outbox: Outbox | None) -> tuple[int, int]:
+    """Delete clips tagged by you or retired from review, unless a label is queued. Returns (deleted, retired)."""
+    states = client.states(sorted(local))
+    # Read after the states: a label sent meanwhile is still queued, or already acknowledged.
+    queued = {r.get("clip_id") for r in (outbox or Outbox()).pending()}
+    deleted = retired = 0
+    for cid, claim in states.items():
+        gone = claim.state == "done" and (claim.mine or claim.by == "retired")
+        if gone and cid in local and cid not in queued and store.delete(local[cid]):
+            deleted += 1
+            retired += claim.by == "retired"
+            del local[cid]
+    return deleted, retired
+
+
 def pull_batch(
     client: ReviewClient,
     store: ClipStore,
@@ -376,16 +396,12 @@ def pull_batch(
         return BatchResult(error="refusing to download a batch into a corpus store")
     try:
         local = _ids_by_path(store)
-        states = client.states(sorted(local))
-        # Read after the states: a label sent meanwhile is still queued, or already acknowledged.
-        queued = {r.get("clip_id") for r in (outbox or Outbox()).pending()}
-        pruned = 0
-        # A clip the server has as tagged by you is finished: keep no copy of it.
-        for cid, claim in states.items():
-            if claim.mine and claim.state == "done" and cid not in queued and store.delete(local[cid]):
-                pruned += 1
-                del local[cid]
+        pruned, retired = _drop_finished(client, store, local, outbox)
         ids = client.batch()
+        # The batch call is where the server retires old-build clips, so ask about the rest again.
+        if local:
+            more, more_retired = _drop_finished(client, store, local, outbox)
+            pruned, retired = pruned + more, retired + more_retired
     except Exception as exc:
         return BatchResult(error=f"batch failed: {exc}")
     todo = [cid for cid in ids if cid not in local]
@@ -406,8 +422,8 @@ def pull_batch(
         if why == 429:
             capped = True
             break
-    return BatchResult(held=len(ids), saved=saved, failed=failed, pruned=pruned,
-                       left=len(todo) - saved - failed, capped=capped)
+    return BatchResult(held=len(ids), saved=saved, failed=failed, pruned=pruned - retired,
+                       retired=retired, left=len(todo) - saved - failed, capped=capped)
 
 
 def labelled_ids(stores: list[ClipStore]) -> list[str]:
