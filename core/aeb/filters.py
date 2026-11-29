@@ -17,6 +17,7 @@ from core.radar.ego_path import ego_curvature_from_history
 from core.aeb.calibration import AEBCalibration
 from core.aeb.cross_zone import _apply_cross_zone, _cross_zone_padding
 from core.aeb.one_euro import OneEuroFilter
+from core.aeb.mover_scan import scan_arcs
 from core.aeb.lane_frame import (
     Lane, project_to_ego_arc, classify, in_lane_closing, shares_bend,
     _any_body_in_ego_lane, _any_body_ahead_in_ego_lane, _body_centreline_d_abs,
@@ -954,8 +955,7 @@ class OutOfLaneParallelFilter:
         # Predicted center must stay out of ego's lane across the horizon.
         # Stationary: use pose (arc.start is body-offset and can fake an in-lane centre).
         n = max(1, cal.out_of_lane_scan_samples)
-        for base_target_arc in ctx.all_target_arcs:
-            horizon = base_target_arc.horizon
+        for base_target_arc, horizon in scan_arcs(ctx, cal, stationary):
             for k in range(n + 1):
                 if stationary:
                     px, pz = ctx.v.position.x, ctx.v.position.z

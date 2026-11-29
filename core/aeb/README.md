@@ -273,6 +273,7 @@ what ACC uses.
 | `core/aeb/lane_frame.py` | `Lane` enum, `project_to_ego_arc()`, `classify()`: arc-projected lane membership, replacing the old cross-product `lateral_offset`. Also the body-in-lane primitives (`_any_body_in_ego_lane`, `_body_centreline_d_abs`). |
 | `core/aeb/filters.py` | Named filter pipeline: the stage classes + `FilterContext` + `build_pipeline()`. |
 | `core/aeb/one_euro.py` | `OneEuroFilter`, the low-pass on each target's blended curvature (§1). |
+| `core/aeb/mover_scan.py` | `scan_arcs`: the arcs and horizons `OutOfLaneParallelFilter` scans for lane entry (§3, mover lane-entry scan). |
 | `core/aeb/overlap_ghosts.py` | `OverlapGhostHold`: bodies deep inside ego, skipped as ghosts until they separate (§4). |
 | `core/aeb/avoidability.py` | `AvoidabilityGate`, which ends a guess-based drop of a parked body at the braking deadline (§3, Avoidability gate). |
 | `core/aeb/road_paths.py` | Ego's road path and road-ahead targets' bent arcs from the map worker's routes (Road-bent trajectories), and ego's lane frame (Map lane rules). |
@@ -615,6 +616,39 @@ ego's side. Corpus 2026-10-25: `9dd61ad5`, `23b45d39`, `bfbb018d` FN to TP;
 `2b98649d` TN to FP and `a6b22e0f` to a false warn. Without the range the keep added
 15 worse clips, the false brakes about 50 m out on bends; without the lateral bar,
 bodies at ego's lane edge added stray onsets (`caaa583f`, `261c0185`).
+
+**Mover lane-entry scan (2026-11-29, Lukas: widen the movement allowed between lanes).**
+The centre scan holds the target's measured curvature for the whole 2.5 to 3 s arc. At road
+speed that turns a small curvature error into lanes of sideways travel (0.001 1/m is 2.8 m at
+90 km/h and 3 s), so a car steady a lane or two over, or one that ends its lane change in the
+next lane, was "predicted" into ego's lane. For a co-directional mover whose centre is
+`out_of_lane_mover_scan_min_d_m` (3.9 m, one lane) or more off ego's arc while ego drives
+`out_of_lane_mover_scan_min_kmh` (40 km/h) or faster, the scan believes the arc only
+`out_of_lane_mover_scan_s` (1.5 s) ahead, `out_of_lane_mover_far_scan_s` (1.0 s) from
+`out_of_lane_mover_far_d_m` (7 m), with its curvature capped at
+`out_of_lane_mover_max_lat_ms2` (3 m/s^2 sideways, more than a lane change or a road bend at
+that speed asks). The scan runs every frame, so a car that keeps coming is caught as it does.
+Closer movers, town speed, stationary bodies and every bypass above are unchanged;
+`out_of_lane_mover_scan_s = None` is the old scan.
+
+Measured on 4726 labelled clips without the map: 31 false-brake clips and 3 stray brakes in
+positives go, 2 false warns go silent, nothing new brakes. Two positives are lost, `9bfd3174`
+(slow TMP truck a lane over) and `3124dbad` (AI truck a lane over while ego passes), both a
+vehicle that stays 4 to 5 m to the side; `d35e8a03` is gained. With the map (the lane rules
+already drop part of the class) it is 15 false-brake clips and 2 strays, the same two
+positives lost and nothing new braking. The cost is reaction on cut-ins
+from a lane or more over, by decision: 25 positives brake later, median 0.2 s (`978f28ce`
++0.48 s, `48cf23e7` +0.41, `c7ff95e9` +0.34), and `b3acc7b2` loses its first brake, for a TMP
+car 4 m to the side, keeping the one at 8.08 s. What was measured and not kept:
+the short scan for every mover (11 positives lost), the gate at 3.5 m (`b4d0cb45` lost), a
+1.2 s scan (9 lost), a 1.0 s tier from 5.5 or 6 m (`f1e5faf1`, a TMP truck merging across two
+lanes at 5 m/s), a 2.0 or 2.5 m/s^2 cap (`993fdee4`, `68ca7d28`), and a stricter out-of-lane
+seat for the follow flag (22 more misses). Against the recorded future of every
+co-directional mover in 1600 clips, other path models did not do better: holding the
+straight heading, fading the curvature toward ego's, a yaw-rate fit or the course over ground
+for the heading each moved false lane entries by 10 % or less for as many real entries
+missed. The horizon is the lever: 1.5 s halves false entries and still catches 92 % of the
+entries that happen within 1.5 s. Enforced by `tests/aeb/test_out_of_lane_mover_scan.py`.
 
 ### `TurnCompletionFilter`
 

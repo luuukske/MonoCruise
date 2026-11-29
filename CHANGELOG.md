@@ -15,6 +15,11 @@ renames it to the released version and starts a fresh `[Unreleased]` above it.
 ### Changed
 - **Close-follow warning hard to notice**: the warning triangle alone was easy to miss, so the vehicle on the panel now turns orange with it.
 
+### Fixed
+
+#### Automatic Emergency Braking (AEB)
+- **Braking for vehicles a lane or more beside you**: AEB could brake for a vehicle driving in another lane, or one ending its lane change in the next lane, because it guessed that vehicle's path too far ahead. It now trusts that guess for a shorter time, so a cut-in from further over is braked for a moment later.
+
 ## [1.2.0-preview.1] - 2026-11-26
 **HIGHLY EXPERIMENTAL**: expect hard braking from both ACC and AEB when not seeing any danger. **USE V1.2 EARLY PREVIEWS WITH CARE!**
 

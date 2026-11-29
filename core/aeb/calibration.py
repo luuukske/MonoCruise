@@ -185,6 +185,14 @@ class AEBCalibration:
 
     # OutOfLaneParallelFilter horizon lane scan count; see README OutOfLaneParallelFilter.
     out_of_lane_scan_samples: int = 10
+    # Mover a lane or more over at road speed: believe its arc only this far ahead (s, None off),
+    # shorter from far_d, curvature capped at max_lat (README OutOfLaneParallelFilter, mover scan).
+    out_of_lane_mover_scan_s: float | None = 1.5
+    out_of_lane_mover_scan_min_d_m: float = 3.9
+    out_of_lane_mover_scan_min_kmh: float = 40.0
+    out_of_lane_mover_far_scan_s: float | None = 1.0
+    out_of_lane_mover_far_d_m: float = 7.0
+    out_of_lane_mover_max_lat_ms2: float | None = 3.0
     # Keep a body beside ego whose measured miss is under this (m, 0 off), not opening,
     # inside the range (README OutOfLaneParallelFilter, LOS keep).
     out_of_lane_los_keep_m: float = 1.95
