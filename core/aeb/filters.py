@@ -17,7 +17,7 @@ from core.radar.ego_path import ego_curvature_from_history
 from core.aeb.calibration import AEBCalibration
 from core.aeb.cross_zone import _apply_cross_zone, _cross_zone_padding
 from core.aeb.one_euro import OneEuroFilter
-from core.aeb.mover_scan import scan_arcs
+from core.aeb.mover_scan import far_lane_mover, scan_arcs
 from core.aeb.lane_frame import (
     Lane, project_to_ego_arc, classify, in_lane_closing, shares_bend,
     _any_body_in_ego_lane, _any_body_ahead_in_ego_lane, _body_centreline_d_abs,
@@ -930,11 +930,11 @@ class OutOfLaneParallelFilter:
         if (stationary and lane_clear_held(ctx, cal)
                 and (cal.lane_clear_over_follow or ctx.v.id not in ctx.follow_threat_ids)):
             return _suppress("OutOfLaneParallelFilter")
-        if ctx.v.id in ctx.follow_threat_ids:
+        if ctx.v.id in ctx.follow_threat_ids and not far_lane_mover(ctx, cal, "follow"):
             return _PASS
         miss, rate = getattr(ctx, "d_miss", None), getattr(ctx, "d_miss_rate", None)
         if (miss is not None and rate is not None and miss < cal.out_of_lane_los_keep_m
-                and rate <= cal.out_of_lane_los_keep_rate_mps
+                and not far_lane_mover(ctx, cal, "los") and rate <= cal.out_of_lane_los_keep_rate_mps
                 and ctx.dist <= cal.out_of_lane_los_keep_range_m
                 and abs(-ctx.dx * ctx.ego_fwd_z + ctx.dz * ctx.ego_fwd_x)
                 >= cal.out_of_lane_los_keep_min_lat_m):

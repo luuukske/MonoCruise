@@ -192,7 +192,13 @@ class AEBCalibration:
     out_of_lane_mover_scan_min_kmh: float = 40.0
     out_of_lane_mover_far_scan_s: float | None = 1.0
     out_of_lane_mover_far_d_m: float = 7.0
+    out_of_lane_mover_far_max_closing_ms: float = 5.0
     out_of_lane_mover_max_lat_ms2: float | None = 3.0
+    # The scan outranks the follow flag and the LOS keep for a fast, aligned mover a lane over.
+    out_of_lane_mover_follow_scan: bool = True
+    out_of_lane_mover_los_scan: bool = True
+    out_of_lane_mover_bypass_min_kmh: float = 45.0
+    out_of_lane_mover_bypass_min_dot: float = 0.92
     # Keep a body beside ego whose measured miss is under this (m, 0 off), not opening,
     # inside the range (README OutOfLaneParallelFilter, LOS keep).
     out_of_lane_los_keep_m: float = 1.95

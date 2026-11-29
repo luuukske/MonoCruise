@@ -650,6 +650,29 @@ for the heading each moved false lane entries by 10 % or less for as many real e
 missed. The horizon is the lever: 1.5 s halves false entries and still catches 92 % of the
 entries that happen within 1.5 s. Enforced by `tests/aeb/test_out_of_lane_mover_scan.py`.
 
+**The scan outranks two bypasses (2026-11-29, Lukas: 60 false-brake clips against the
+released build).** Most of what was left in the class never reached the scan: the follow flag
+(a slowing car whose arc offset shrinks 0.3 m/s or more gets it) and the LOS keep both pass a
+car before it. For a mover the scan already applies to that also sits a lane off ego's arc by
+the circle (`far_lane_mover`, so a lead round a bend, far off ego's straight line but on its
+circle, keeps both), drives `out_of_lane_mover_bypass_min_kmh` (45 km/h) or faster and points
+within `out_of_lane_mover_bypass_min_dot` (0.92, 23 degrees) of ego's heading, the scan
+decides (`out_of_lane_mover_follow_scan`, `out_of_lane_mover_los_scan`). The follow flag still
+exempts it from `CoDirectionalDivergeFilter` and still sets its arc decel. A car crossing at
+`out_of_lane_mover_far_max_closing_ms` (5 m/s) or more sideways toward ego keeps the 1.5 s scan
+past 7 m: the 1.0 s tier delayed `68ca7d28`'s brake 0.22 s and nearly lost it.
+
+Measured against the released build without the map, everything in this section together: 58
+false-brake clips and 7 strays go, 2 false warns go silent, nothing new brakes. Three positives
+are lost: `9bfd3174` (reviewed, fine), `44f52060` (car 4 m to the side, 6 m ahead, parallel) and
+`9c01eec7` (TMP car 6.5 m to the side), all severity 1 to 3. With the map: 32 false-brake clips
+and 5 strays, `9bfd3174` and `9c01eec7` lost, nothing new braking. The bypass step alone makes 12
+positives brake later, median 0.44 s, `20bacdce` +1.1 s and `9485c0fc` losing its first brake.
+Measured and not kept: dropping both bypasses with no speed or heading floor (15 positives
+lost, mostly slow junction and merge traffic), a 35 km/h floor (5 lost), the follow bypass
+alone (12 lost) and a 0.95 heading floor (3 fewer false brakes, nothing more kept). Enforced by
+`tests/aeb/test_out_of_lane_mover_bypass.py`.
+
 ### `TurnCompletionFilter`
 
 A car coming out of a side road and turning into the oncoming lane is measured

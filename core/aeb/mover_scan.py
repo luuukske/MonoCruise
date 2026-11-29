@@ -23,8 +23,35 @@ def _scan_seconds(ctx: "FilterContext", cal: AEBCalibration) -> float | None:
     if d_now < cal.out_of_lane_mover_scan_min_d_m:
         return None
     if cal.out_of_lane_mover_far_scan_s is not None and d_now >= cal.out_of_lane_mover_far_d_m:
-        return cal.out_of_lane_mover_far_scan_s
+        # A car crossing lanes this fast keeps the near scan: the far one would see a lane of it.
+        if _lateral_closing_ms(ctx) < cal.out_of_lane_mover_far_max_closing_ms:
+            return cal.out_of_lane_mover_far_scan_s
     return scan_s
+
+
+def _lateral_closing_ms(ctx: "FilterContext") -> float:
+    """Target's own sideways speed toward ego's line, in ego's frame (heading times speed)."""
+    lat = -ctx.dx * ctx.ego_fwd_z + ctx.dz * ctx.ego_fwd_x
+    v_right = ctx.v_travel_speed * (-ctx.veh_fwd_x * ctx.ego_fwd_z + ctx.veh_fwd_z * ctx.ego_fwd_x)
+    return -math.copysign(1.0, lat) * v_right
+
+
+def far_lane_mover(ctx: "FilterContext", cal: AEBCalibration, bypass: str) -> bool:
+    """A co-directional mover a lane off ego's arc by circle and line, when the scan outranks
+    the OOLP ``bypass`` ("follow" or "los")."""
+    on = cal.out_of_lane_mover_follow_scan if bypass == "follow" else cal.out_of_lane_mover_los_scan
+    if (not on or cal.out_of_lane_mover_scan_s is None or not ctx.co_directional
+            or ctx.abs_v_speed * 3.6 < max(cal.out_of_lane_mover_bypass_min_kmh, 3.6 * cal.sweep_pass_max_target_speed)
+            or ctx.fwd_dot < cal.out_of_lane_mover_bypass_min_dot
+            or ctx.ego_speed * 3.6 < cal.out_of_lane_mover_scan_min_kmh):
+        return False
+    arc, x, z = ctx.ego_arc, ctx.v.position.x, ctx.v.position.z
+    if project_to_ego_arc(arc, x, z)[1] < cal.out_of_lane_mover_scan_min_d_m:
+        return False
+    if getattr(arc, "bent", False) or arc.is_straight:
+        return True
+    # A lead round a bend sits far off ego's straight line but on its circle.
+    return abs(arc.radius - math.hypot(x - arc.center_x, z - arc.center_z)) >= cal.out_of_lane_mover_scan_min_d_m
 
 
 def scan_arcs(ctx: "FilterContext", cal: AEBCalibration,
