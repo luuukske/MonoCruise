@@ -76,7 +76,8 @@ class TurnCompletionFilter:
             return _PASS
         if ctx.v.id in ctx.latched_threat_ids or ctx.v.id in ctx.follow_threat_ids:
             return _PASS
-        if ctx.v.is_trailer or ctx.v.trailers:
+        # A rig settling on its own side off-tracks away from ego's line (README settle lane).
+        if (ctx.v.is_trailer or ctx.v.trailers) and not cal.turn_settle_rigs:
             return _PASS
         if (ctx.abs_v_speed < cal.turn_complete_min_speed_ms
                 or abs(ctx.v_curvature) < cal.turn_complete_min_kappa):
@@ -90,13 +91,103 @@ class TurnCompletionFilter:
         bar = (ctx.ego_hw + ctx.v.size.width / 2.0 + cal.corridor_margin
                + cal.turn_complete_clear_m)
         half_len = ctx.v.size.length / 2.0
-        reach = ctx.ego_arc.arc_length
+        arc = ctx.ego_arc
+        reach = arc.arc_length
+        settle = 0.0 if getattr(ctx.v, "crash_confirmed", False) else cal.turn_settle_lane_m
+        side0 = _signed_offset(arc, ctx.v.position.x, ctx.v.position.z) if settle > 0.0 else 0.0
+        # A car still a lane or more off settles in the lane on its own side (README settle lane).
+        settle = settle if abs(side0) >= settle else 0.0
+        rig = ctx.v.is_trailer or bool(ctx.v.trailers)
+        if rig and settle <= 0.0:
+            return _PASS
         for x, z, ux, uz in path:
             for off in (-half_len, 0.0, half_len):
-                s, d_abs = project_to_ego_arc(ctx.ego_arc, x + off * ux, z + off * uz)
-                if 0.0 <= s <= reach and d_abs < bar:
+                px, pz = x + off * ux, z + off * uz
+                s, d_abs = project_to_ego_arc(arc, px, pz)
+                if not 0.0 <= s <= reach or d_abs >= bar:
+                    continue
+                if settle <= 0.0 or _signed_offset(arc, px, pz) * side0 <= 0.0:
                     return _PASS
         return _suppress("TurnCompletionFilter")
+
+
+def _signed_offset(arc, x: float, z: float) -> float:
+    """Offset of (x, z) from ego's path, positive on the side its own tangent turns left of."""
+    s, _ = project_to_ego_arc(arc, x, z)
+    s = min(max(s, 0.0), max(arc.arc_length - 0.5, 0.0))
+    ax, az = arc.position_at_dist(s)
+    bx, bz = arc.position_at_dist(s + 0.5)
+    tx, tz = bx - ax, bz - az
+    if abs(tx) + abs(tz) < 1e-9:
+        tx, tz = getattr(arc, "fwd_x", 0.0), getattr(arc, "fwd_z", 1.0)
+    return (tx * (z - az) - tz * (x - ax)) / max(math.hypot(tx, tz), 1e-9)
+
+
+def _ego_settle_path(ctx: "FilterContext", ux: float, uz: float, step: float = 0.5,
+                     tail_m: float = 30.0) -> tuple[list[tuple[float, float]], float] | None:
+    """Ego turned at its curvature until parallel to (ux, uz), then held ``tail_m``: the points and
+    the end heading's dot with (ux, uz). None when ego does not come parallel within 120 m."""
+    arc = ctx.ego_arc
+    x, z, fx, fz = arc.start_x, arc.start_z, arc.fwd_x, arc.fwd_z
+    px, pz = arc.position_at_dist(min(2.0, arc.arc_length))
+    turn = fx * (pz - z) - fz * (px - x)
+    if abs(turn) < 1e-9:
+        return None
+    rot = math.copysign(abs(ctx.ego_curvature), turn) * step
+    c, s = math.cos(rot), math.sin(rot)
+    pts = [(x, z)]
+    for _ in range(min(int(math.pi / max(abs(rot), 1e-6)), int(120.0 / step))):
+        nfx, nfz = fx * c - fz * s, fx * s + fz * c
+        if (fx * uz - fz * ux) * (nfx * uz - nfz * ux) <= 0.0:
+            for _ in range(int(tail_m / step)):
+                x += fx * step
+                z += fz * step
+                pts.append((x, z))
+            return pts, nfx * ux + nfz * uz
+        fx, fz = nfx, nfz
+        x += fx * step
+        z += fz * step
+        pts.append((x, z))
+    return None
+
+
+def _ego_settle_offset(ctx: "FilterContext") -> float | None:
+    """Least offset of ego's turn-then-hold path from a straight target's line; None unless ego
+    ends running against the target."""
+    sign = travel_sign(ctx.v.speed, ctx.cal)
+    ux, uz = ctx.veh_fwd_x * sign, ctx.veh_fwd_z * sign
+    got = _ego_settle_path(ctx, ux, uz)
+    if got is None or got[1] > 0.0:
+        return None
+    tx, tz = ctx.v.position.x, ctx.v.position.z
+    return min(abs((x - tx) * uz - (z - tz) * ux) for x, z in got[0])
+
+
+class EgoSettleFilter:
+    """Ego turning onto a road settles in its own lane beside the traffic on it (README ego settle)."""
+    name = "EgoSettleFilter"
+
+    def __init__(self, cal: AEBCalibration) -> None:
+        self._cal = cal
+
+    def apply(self, ctx: "FilterContext") -> FilterResult:
+        cal = self._cal
+        if cal.ego_settle_lane_m <= 0.0 or abs(ctx.ego_curvature) < cal.ego_settle_min_kappa:
+            return _PASS
+        if ctx.co_directional or ctx.reversing or ctx.abs_v_speed < cal.turn_complete_min_speed_ms:
+            return _PASS
+        if abs(ctx.v_curvature) >= cal.turn_complete_min_kappa:
+            return _PASS
+        if (ctx.v.id in ctx.latched_threat_ids or ctx.v.id in ctx.follow_threat_ids
+                or getattr(ctx.v, "crash_confirmed", False)):
+            return _PASS
+        if ctx.lane == Lane.EGO or _any_body_in_ego_lane(
+                ctx.ego_arc, ctx.all_target_arcs, cal.lane_half_width):
+            return _PASS
+        least = _ego_settle_offset(ctx)
+        if least is None or least < cal.ego_settle_lane_m:
+            return _PASS
+        return _suppress(self.name)
 
 
 class TightTurnFilter:

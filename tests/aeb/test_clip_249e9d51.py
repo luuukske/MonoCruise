@@ -47,7 +47,7 @@ def test_brakes_inside_the_window_once_braking_can_no_longer_stop(clip):
 
 
 def test_the_oblique_confirm_alone_brakes_at_375(clip):
-    """Without the crosser confirm the 0.40 s oblique window holds the brake to 3.75 s."""
+    """Without the crosser confirm the oblique window holds the brake to 3.75 s."""
     from core.aeb.calibration import DEFAULT
     onset = _brake_onset(clip, replace(DEFAULT, tmp_cross_gate_confirm_s=None))
     assert onset is not None and 3.70 <= onset <= 3.80

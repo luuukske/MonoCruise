@@ -39,7 +39,7 @@ class TargetFollowFilter:
         if ctx.v.id in ctx.latched_threat_ids or getattr(ctx.v, "crash_confirmed", False):
             return _PASS
         # Oncoming traffic stays with the oncoming stages and their measured-closing rescue.
-        if ctx.head_on or ctx.follow_s < cal.target_follow_hold_s:
+        if (ctx.head_on and not cal.target_follow_oncoming) or ctx.follow_s < cal.target_follow_hold_s:
             return _PASS
         # A body predicted along the map meets ego predicted along it too, when ego follows its
         # lane: a lead on a bend never parts from ego's plain arc otherwise (README).

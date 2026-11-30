@@ -101,8 +101,6 @@ def travel_sign(speed: float, cal: AEBCalibration) -> float:
     return -1.0 if speed < -cal.reversing_speed_ms else 1.0
 
 
-# ---- helpers moved from thread.py ----
-
 def _earliest_hit(
     ego_arc: ArcPath,
     check_arcs: list[ArcPath],
@@ -272,8 +270,6 @@ def _build_vehicle_collision_data(
             v_yaw_rad, abs_v_speed, veh_fwd_x, veh_fwd_z, v_curvature)
 
 
-# ---- FilterContext ----
-
 @dataclass
 class FilterContext:
     v: Vehicle
@@ -378,8 +374,6 @@ class FilterContext:
         """Target speed along its travel direction; pairs with the travel-frame fwd_dot."""
         return self.v.speed * travel_sign(self.v.speed, self.cal)
 
-
-# ---- Filter stages ----
 
 def lane_track_held(ctx: "FilterContext", cal: AEBCalibration) -> bool:
     """The map has held the body on ego's own track for the hold time (README lane track)."""
@@ -1174,7 +1168,7 @@ def build_pipeline(cal: AEBCalibration) -> list:
     from core.aeb.bend_chain import BendChainFilter
     from core.aeb.bend_pose import BendPoseFilter
     from core.aeb.lane_join import map_lane_stages
-    from core.aeb.turn_completion import TightTurnFilter, TurnCompletionFilter
+    from core.aeb.turn_completion import EgoSettleFilter, TightTurnFilter, TurnCompletionFilter
 
     return [
         RangeFilter(cal),
@@ -1186,6 +1180,7 @@ def build_pipeline(cal: AEBCalibration) -> list:
         CoDirectionalDivergeFilter(cal),
         TurningCrossTrafficFilter(cal),
         TurnCompletionFilter(cal),
+        EgoSettleFilter(cal),
         AvoidabilityGate(OutOfLaneParallelFilter(cal), cal),
         AvoidabilityGate(TmpCrossTrafficFilter(cal), cal, crossing=True),
         AvoidabilityGate(SweepPassFilter(cal), cal),

@@ -98,7 +98,11 @@ def test_the_stage_drops_only_a_held_follower_whose_every_branch_stays_clear():
     assert not stage.apply(_ctx(2, hit=True)).suppressed
     assert not stage.apply(_ctx(2, follow_s=0.1)).suppressed
     assert not stage.apply(_ctx(2, latched=True)).suppressed
-    assert not stage.apply(_ctx(2, head_on=True)).suppressed
+    # Oncoming cars are judged too (Lukas, 2026-11-30), unless the switch is off.
+    assert stage.apply(_ctx(2, head_on=True)).suppressed
+    assert not stage.apply(_ctx(2, hit=True, head_on=True)).suppressed
+    no_onc = TargetFollowFilter(replace(ON, target_follow_oncoming=False))
+    assert not no_onc.apply(_ctx(2, head_on=True)).suppressed
     assert not stage.apply(_ctx(0)).suppressed
     assert not TargetFollowFilter(OFF).apply(_ctx(2)).suppressed
 

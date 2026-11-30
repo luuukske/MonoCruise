@@ -135,6 +135,14 @@ class AEBCalibration:
     turn_complete_min_kappa: float = 0.008
     turn_complete_min_speed_ms: float = 2.0
     turn_complete_clear_m: float = 0.0
+    # A turner at least this far off settles in the lane on its own side unless its turn
+    # crosses ego's line (m, 0 off; README settle lane).
+    turn_settle_lane_m: float = 3.9
+    turn_settle_rigs: bool = True
+    # Ego turning at least this hard ends running against a straight target this far (m, 0 off)
+    # off its line all the way (README ego settle).
+    ego_settle_lane_m: float = 3.0
+    ego_settle_min_kappa: float = 0.01
     # TightTurnFilter: ego curving this hard with the measured miss not closing (README).
     tight_turn_enabled: bool = True
     tight_turn_min_kappa: float = 0.1
@@ -197,8 +205,8 @@ class AEBCalibration:
     # The scan outranks the follow flag and the LOS keep for a fast, aligned mover a lane over.
     out_of_lane_mover_follow_scan: bool = True
     out_of_lane_mover_los_scan: bool = True
-    out_of_lane_mover_bypass_min_kmh: float = 45.0
-    out_of_lane_mover_bypass_min_dot: float = 0.92
+    out_of_lane_mover_bypass_min_kmh: float = 30.0
+    out_of_lane_mover_bypass_min_dot: float = 0.85
     # Keep a body beside ego whose measured miss is under this (m, 0 off), not opening,
     # inside the range (README OutOfLaneParallelFilter, LOS keep).
     out_of_lane_los_keep_m: float = 1.95
@@ -291,11 +299,11 @@ class AEBCalibration:
     trailer_ignore_below_kmh: float = 20.0
     # Tiered engage confirm windows; brake-TTB slam exempt (README continuous-decel).
     aeb_engage_confirm_s: float = 0.06
-    aeb_engage_confirm_oblique_s: float = 0.40
+    aeb_engage_confirm_oblique_s: float = 0.60
     aeb_certain_fwd_dot: float = 0.94
     # Oblique warn must lead oblique engage by >= 0.1 s (README warn persistence).
-    # 0.30 trades short clear-pass cues for fewer phantom beeps; see TUNING.md TODO.
-    aeb_warn_confirm_oblique_s: float = 0.30
+    # 0.60 / 0.50 since 2026-11-30: a driver's reaction (README tiered entry).
+    aeb_warn_confirm_oblique_s: float = 0.50
     # Fully engage-vetoed out-of-lane sets warn only after this occupancy window.
     # Latency, never silence: a persisting course still warns (README).
     aeb_warn_confirm_vetoed_s: float = 1.00
@@ -388,6 +396,9 @@ class AEBCalibration:
     # circle: its pose outranks the measured line (README OppositeLaneFilter, oncoming pose).
     oncoming_pose_led_m: float = 4.5
     oncoming_pose_min_dot: float = 0.95
+    # On ego's turning circle: against its tangent within this (deg, 0 off; README oncoming pose).
+    oncoming_pose_bend_deg: float = 12.0
+    oncoming_pose_bend_min_kappa: float = 0.002
     # TMP car coming at ego on TmpCrossTrafficFilter: a crosser down to this fwd_dot, a head-on car
     # only within this many metres of ego's path (README avoidability gate, TMP crossing scope).
     avoidability_gate_tmp_cross: bool = True
@@ -540,6 +551,8 @@ class AEBCalibration:
     # Target follow (README): a mover following its own map lane is judged on the road
     # path's prediction of it, joined to its lane over a short ramp.
     target_follow_enabled: bool = True
+    # Oncoming movers keeping their own map lane are judged too (README target follow, oncoming).
+    target_follow_oncoming: bool = True
     target_follow_max_offset_m: float = 1.2
     target_follow_max_heading_deg: float = 8.0
     target_follow_heading_lead_s: float = 0.5

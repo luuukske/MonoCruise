@@ -301,6 +301,7 @@ pass, the vehicle enters collision evaluation.
 | `CoDirectionalDivergeFilter` | Co-directional arcs already diverging (Fix C + outer-lane same-turn) |
 | `TurningCrossTrafficFilter` | Cross-traffic turning through intersection (Fix D absorbed) |
 | `TurnCompletionFilter` | Crosser turning into the oncoming lane whose turn-then-hold path never reaches ego's corridor |
+| `EgoSettleFilter` | Ego turning onto a road whose turn-then-hold path runs against a straight car a lane off its line all the way |
 | `OutOfLaneParallelFilter` | Capsule lane-keeping adjacent / roadside traffic; also rear overtakers |
 | `TmpCrossTrafficFilter` | TMP-only: straight snapshot uses centre closest-approach (T-bone vs body-graze), turning snapshot uses full-horizon endpoint lane; inside `AvoidabilityGate`'s TMP crossing scope |
 | `SweepPassFilter` | Stationary cross-traffic ego turns through |
@@ -496,6 +497,20 @@ the pose heading's, predicts the pass no better (2.66 against 2.86 m median
 error), and as a clear test at the body bar plus 1 m it cleared 6 more false-brake
 clips for `98f3cf6e` and `dbf66b2f`, a car that turned into ego.
 
+**Oncoming pose on a shared bend (2026-11-30, not yet confirmed in game).** On a
+bend the straight-line and `fwd_dot` tests above never hold for a car in its own
+lane: the bend turns it off ego's heading and brings it onto ego's straight line.
+While ego turns at `oncoming_pose_bend_min_kappa` (0.002, a radius of 500 m or
+less) the pose test also passes a car that sits `oncoming_pose_led_m` or more off
+ego's circle, ahead along it, and runs against the circle's tangent where it is
+within `oncoming_pose_bend_deg` (12). Measured without a map against `7c902bc`:
+8 false-brake clips and 1 stray cleared, no positive lost by the score, but
+`768ab99a` (sev 1) no longer brakes (geometry still engages in its window) and
+`e5b79e2a`, `72d988db` and `93ff68cd` brake 0.31, 0.20 and 0.17 s later. Without
+the curvature floor it also took `3fa195fd`, `0ef3c38d` and `c3d46655`, all on
+near-straight road (radius 600 to 1600 m); 20 degrees cleared 4 more and lost
+`9deddc3d`.
+
 **Shared bend beats the `|lat|` collapse.** `|lat|` is measured against ego's
 straight-ahead axis, so mid-corner it sweeps through zero on *every* oncoming
 pass while the arc offset stays a full lane wide. That is what made clip
@@ -683,8 +698,8 @@ released build).** Most of what was left in the class never reached the scan: th
 (a slowing car whose arc offset shrinks 0.3 m/s or more gets it) and the LOS keep both pass a
 car before it. For a mover the scan already applies to that also sits a lane off ego's arc by
 the circle (`far_lane_mover`, so a lead round a bend, far off ego's straight line but on its
-circle, keeps both), drives `out_of_lane_mover_bypass_min_kmh` (45 km/h) or faster and points
-within `out_of_lane_mover_bypass_min_dot` (0.92, 23 degrees) of ego's heading, the scan
+circle, keeps both), drives `out_of_lane_mover_bypass_min_kmh` (30 km/h) or faster and points
+within `out_of_lane_mover_bypass_min_dot` (0.85, 32 degrees) of ego's heading, the scan
 decides (`out_of_lane_mover_follow_scan`, `out_of_lane_mover_los_scan`). The follow flag still
 exempts it from `CoDirectionalDivergeFilter` and still sets its arc decel. A car crossing at
 `out_of_lane_mover_far_max_closing_ms` (5 m/s) or more sideways toward ego keeps the 1.5 s scan
@@ -742,6 +757,47 @@ positives to silent (`6ab6d921`, `8f7cc4ae`, `09f0f0dd`, `d7d06ad6`, `d24c3111`,
 (`c626671f`), with no positive moved anywhere in that range, so the shipped pad is 0:
 the predicted path only has to stay out of the corridor the hit test uses. Straight crossers that pass ahead of a slow ego are untouched: the
 perpendicular halo sees them first by design (clearance-based demand).
+
+**Settle lane (2026-11-30, not yet confirmed in game).** A held turn at the
+measured curvature is the stage's guess, and a car turning in tightens its turn
+mid-way, so the turn-then-hold path lands inside ego's short reach at walking pace
+(`12dc00f0`: a car turning into ego's road passed 5 m to its side, the held turn
+ended 0.1 m from ego's line). A driver expects it to end in the lane on its own
+side. So a turner that still sits `turn_settle_lane_m` (3.9 m, a lane) or more off
+ego's path settles there: samples inside the corridor bar no longer keep it while
+they stay on the side it is on, and a path that crosses ego's line (a car turning
+across to the far lane) is kept as before. Rigs (a tractor with trailers or a
+trailer record) take the settle path too (`turn_settle_rigs`): a turn into the
+lane on its own side off-tracks away from ego's line. Never for a
+`crash_confirmed` car: a spinning wreck reads as a turner (`b828cd28`). Measured
+without a map against `7c902bc`: 23 false-brake clips and 1 stray cleared, no
+positive lost by the score, but brake onsets moved: `d1669e4e` (sev 1) 0.47 s later
+inside its window, `4df14e14` (sev 5, already after its window) 0.42 s later, and
+the rigs part took the only in-window brake of `b0f9c7ce` (sev 2) and the late
+brake of `b6edb8ab` (sev 1); both keep geometry in the window, so the score still
+counts them. The rigs part alone is 8 of the 23 clips. 3.0 m clears the same
+clips. Head-on turners (`fwd_dot` past -0.7) were measured and not kept: 11 more
+cleared for 15 positives lost.
+
+### `EgoSettleFilter`
+
+The mirror of the settle lane, for ego (2026-11-30, not yet confirmed in game).
+Ego turning onto a road (`|ego_curvature| >= ego_settle_min_kappa`, 0.01) has its
+own arc curl through the traffic on that road, while the driver will straighten
+out in a lane of it. The stage turns ego at its measured curvature until it runs
+parallel to a straight target (`|v_curvature|` under `turn_complete_min_kappa`),
+then holds that heading 30 m. When ego ends running against the target and that
+whole path stays `ego_settle_lane_m` (3.0 m) or more off the target's straight
+line, the target is dropped. Kept: a turn that ends running with the target (ego
+merging into its flow), a path that crosses or nears its line, a co-directional,
+reversing, slow (under 2 m/s), turning, latched, follow-flagged or
+crash-confirmed target, and any body in ego's lane. It runs bare after
+`TurnCompletionFilter`. Measured without a map: 13 false-brake clips cleared
+(`63a3b938`, `c8861dfa`: ego turning right onto a main road, a car passing in the
+far lane) and a stray, no positive lost (`d9ad4c64` brakes 0.11 s later; on the map
+replay `4389976a`, sev 5, brakes 0.45 s later); 2.5 m cleared one more and made
+`1634d4eb` late. Keeping a car whose measured line already runs through ego's width
+gave `4389976a` back and undid 10 of the 13: the stage exists to overrule that line.
 
 ### `TightTurnFilter`
 
@@ -1022,7 +1078,7 @@ the bare stage.
 
 **Crosser confirm.** A released crosser whose measured line passes within
 `tmp_cross_gate_confirm_miss_m` (0.3 m) of ego's centre engages after
-`tmp_cross_gate_confirm_s` (0.20 s) instead of the 0.40 s oblique window (tiered
+`tmp_cross_gate_confirm_s` (0.20 s) instead of the oblique window (0.40 s then, 0.60 s since 2026-11-30; tiered
 entry). `249e9d51` is eligible from 3.38 s and the oblique window alone held the
 brake to 3.75 s; with it AEB brakes at 3.54 s. No position or demand rule could
 have avoided that crash: at 3.38 s, the first tick it was a threat, stopping
@@ -1464,6 +1520,12 @@ builds ego's road path, for one prediction of the mover along its own map lane.
 let through, never a latched or crash-confirmed id, and with no map or
 `target_follow_enabled` off it never acts. On by default since Lukas checked every
 change by hand (below).
+
+**Oncoming (`target_follow_oncoming`, on).** The stage judges head-on movers too: it
+cleared 11 false-brake clips on the map replay with no positive moved (2026-11-30, on by
+Lukas's decision the same day; before, oncoming traffic was left to the oncoming stages).
+Near the onset the oncoming false brakes it misses are spread over no target route,
+ego drift, offset and corridor entry; no single gate holds them.
 
 **Following** (`RoadPaths.target_following`, the tipping point). The mover is
 within `target_follow_max_offset_m` (1.2 m) of its lane; its measured turn lies
@@ -2231,7 +2293,7 @@ aeb.snapshot                       # AEBSnapshot: full debug state
      `aeb_warn_confirm_oblique_s ≤ aeb_engage_confirm_oblique_s − 0.1`, the
      warn streak confirms at least 0.1 s before an oblique engagement even
      through flicker: the driver's gas-override reaction window is preserved.
-     Default `aeb_warn_confirm_oblique_s` is 0.30 s (paired with
+     Default `aeb_warn_confirm_oblique_s` is 0.50 s since 2026-11-30 (0.30 before; paired with
      `aeb_warn_frac=0.60` and the vetoed window below): short clear-pass
      encounters that only flicker the raw condition may stay silent. That is
      intentional comfort trade; see TUNING.md TODO for residual false_warn.
@@ -2599,7 +2661,17 @@ costs false positives steeply and nothing else:
 Eleven extra unwanted brake interventions to buy one true positive and half of
 one clip's lead. Total cost barely moves because the cost model prices FN at
 10x FP, which is exactly where that model stops matching what a driver feels.
-**Leave it at 0.40.**
+**Leave it at 0.40.** (Superseded 2026-11-30, below.)
+
+**0.60 s, a driver's reaction (2026-11-30).** Lukas asked for AEB to react like a driver with a
+slightly faster reaction, and the oblique window went to 0.60 s (warn 0.50 s, keeping the
+0.1 s lead). Without the map: 64 false-brake clips and 4 strays go, nothing new brakes. He
+reviewed every positive it costs (`tools/aeb_corpus_run/corpus_agent_improvement/
+ground_truth_lukas_2026-11-30.json`): three he wants braked lose their engage (`2b17a5e4`,
+`bdcfb9ad` late, `99fac78b`), six he would rather see braked lose it, the rest he rated
+better not braked or should not brake. 0.50 s cleared 35 clips for two of the three. A 0.3 s
+window for co-directional targets outside ego's lane and track cleared 66 clips for 101
+positives: keep co-directional targets on the short window.
 
 `2202afb9` was the other one (sev 3, TP to FN) and is now labelled `ignore`, so
 it no longer scores. The diagnosis is still worth keeping: a hard-braking lead

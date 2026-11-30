@@ -58,8 +58,11 @@ def far_lane_mover(ctx: "FilterContext", cal: AEBCalibration, bypass: str) -> bo
 def oncoming_pose_clear(ctx: "FilterContext", cal: AEBCalibration) -> bool:
     """A parallel oncoming car a lane off ego's straight line and its circle (README oncoming pose)."""
     lane = cal.oncoming_pose_led_m
-    if (lane <= 0.0 or not (ctx.head_on or ctx.near_head_on) or ctx.abs_v_speed < 3.0
-            or abs(-ctx.dx * ctx.ego_fwd_z + ctx.dz * ctx.ego_fwd_x) < lane
+    if lane <= 0.0 or not (ctx.head_on or ctx.near_head_on) or ctx.abs_v_speed < 3.0:
+        return False
+    if cal.oncoming_pose_bend_deg > 0.0 and _bend_lane_clear(ctx, cal, lane):
+        return True
+    if (abs(-ctx.dx * ctx.ego_fwd_z + ctx.dz * ctx.ego_fwd_x) < lane
             or ctx.fwd_dot > -cal.oncoming_pose_min_dot):
         return False
     arc, x, z = ctx.ego_arc, ctx.v.position.x, ctx.v.position.z
@@ -68,6 +71,30 @@ def oncoming_pose_clear(ctx: "FilterContext", cal: AEBCalibration) -> bool:
     if getattr(arc, "bent", False) or arc.is_straight:
         return True
     return abs(arc.radius - math.hypot(x - arc.center_x, z - arc.center_z)) >= lane
+
+
+def _bend_lane_clear(ctx: "FilterContext", cal: AEBCalibration, lane: float) -> bool:
+    """On ego's turning circle: the car runs against the circle's tangent where it is, a lane off it."""
+    arc = ctx.ego_arc
+    if (getattr(arc, "bent", False) or arc.is_straight
+            or abs(arc.curvature) < cal.oncoming_pose_bend_min_kappa):
+        return False
+    x, z = ctx.v.position.x, ctx.v.position.z
+    s, _ = project_to_ego_arc(arc, x, z)
+    if s <= 0.0:
+        return False
+    cx, cz = arc.center_x, arc.center_z
+    r = math.hypot(x - cx, z - cz)
+    if r < 1e-6 or abs(r - arc.radius) < lane:
+        return False
+    # Tangent of ego's travel round the circle, taken where the car is.
+    ux0, uz0 = (arc.start_x - cx) / arc.radius, (arc.start_z - cz) / arc.radius
+    sense = 1.0 if (-uz0 * arc.fwd_x + ux0 * arc.fwd_z) > 0.0 else -1.0
+    ux, uz = (x - cx) / r, (z - cz) / r
+    tx, tz = -sense * uz, sense * ux
+    sign = 1.0 if ctx.v.speed >= 0.0 else -1.0
+    against = sign * (ctx.veh_fwd_x * tx + ctx.veh_fwd_z * tz)
+    return against <= -math.cos(math.radians(cal.oncoming_pose_bend_deg))
 
 
 def scan_arcs(ctx: "FilterContext", cal: AEBCalibration,
