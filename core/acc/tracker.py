@@ -8,6 +8,8 @@ import logging
 import math
 from dataclasses import dataclass, field
 
+from core.aeb.bend_pose import BendPose
+from core.aeb.calibration import DEFAULT as BEND_POSE_CAL
 from core.radar.ego_geometry import EgoGeometry
 from core.road_layout.path_context import build_path_context
 from core.radar.ego_path import EGO_POSITION_HISTORY_LEN
@@ -117,6 +119,21 @@ def _direction_weight(yaw_diff_deg: float) -> float:
     if heading >= _ROAD_SAMPLE_ONCOMING_DEG:
         return _ROAD_SAMPLE_ONCOMING_WEIGHT
     return 0.0
+
+
+def _measured_stopped(v: Vehicle) -> bool:
+    """Use the raw position history to confirm a low reported speed."""
+    max_speed = BEND_POSE_CAL.sweep_pass_max_target_speed
+    if (v.crash_confirmed or v.lag_confirmed or v.pos_mismatch_holding
+            or not (abs(v.speed) < max_speed and abs(v.acc_speed) < max_speed)):
+        return False
+    history = v._position_history
+    if len(history) < 2:
+        return False
+    t0, x0, z0 = history[0]
+    t1, x1, z1 = history[-1]
+    span = t1 - t0
+    return span >= 0.2 and math.hypot(x1 - x0, z1 - z0) < max_speed * span
 
 
 @dataclass(slots=True)
@@ -411,6 +428,13 @@ class ACCTracker:
             ego_arc.curvature, ego_speed_ms, path_origin,
         ) if map_snapshot is not None else None
         self.last_map_ctx = map_ctx
+        bend_pose = None
+        if map_ctx is None and BEND_POSE_CAL.bend_pose_enabled:
+            bend_pose = BendPose(
+                [v for v in vehicles if v.id >= 0 and v.id not in off_surface_ids],
+                ego_x, ego_z, ego_yaw_rad, ego_fwd_x, ego_fwd_z,
+                ego_speed_ms, ego_arc.curvature, BEND_POSE_CAL,
+            )
 
         self._push_ego_history(now_mono, ego_x, ego_z)
         road = self._build_road_model(
@@ -450,6 +474,7 @@ class ACCTracker:
         # TMP trailers are top-level vehicles; nest them under their tractor so
         # parallel / R4 see the train rear, not the cab rear alone.
         tmp_trailers_by_tractor: dict[int, list[Vehicle]] = {}
+        tmp_tractor_by_trailer: dict[int, Vehicle] = {}
         for tv in vehicles:
             if not (tv.is_tmp and tv.is_trailer):
                 continue
@@ -458,6 +483,7 @@ class ACCTracker:
             tractor = resolve_tractor(tv, vehicles, self._trailer_to_tractor)
             if tractor is not None:
                 tmp_trailers_by_tractor.setdefault(tractor.id, []).append(tv)
+                tmp_tractor_by_trailer[tv.id] = tractor
 
         for v in vehicles:
             if getattr(v, "is_parked", False):
@@ -485,6 +511,21 @@ class ACCTracker:
                 if fwd_dot < rear_thresh:
                     continue
 
+            st = self.tracks.get(v.id)
+            v_yaw_rad = (
+                v._smooth_yaw
+                if v._smooth_yaw is not None
+                else math.radians(v.rotation.euler()[1])
+            )
+            tractor = tmp_tractor_by_trailer.get(v.id)
+            # Screen roadside bodies before scoring and before the raw-arc rescue.
+            if (bend_pose is not None
+                    and not (st is not None and st.moving_validated and st.in_path_unshifted)
+                    and _measured_stopped(v)
+                    and (tractor is None or _measured_stopped(tractor))
+                    and bend_pose.is_outside(v.id, v_yaw_rad, straight_longi, -straight_lat)):
+                continue
+
             # Scoring geometry: vehicle center on ego arc (offset/yaw/path tuning).
             longi, lat = self._project_onto_arc(
                 ego_arc, v.position.x, v.position.z, ego_fwd_x, ego_fwd_z,
@@ -509,9 +550,8 @@ class ACCTracker:
             fwd_corners = [(ad, lt) for ad, lt in corner_projs if ad >= 0.0]
             if not fwd_corners:
                 # Stamp behind-history on an existing track only (no new tracks).
-                st_behind = self.tracks.get(v.id)
-                if st_behind is not None and straight_longi - ref_pos < EGO_FRONT_OFFSET_M:
-                    st_behind.last_behind_mono = now_mono
+                if st is not None and straight_longi - ref_pos < EGO_FRONT_OFFSET_M:
+                    st.last_behind_mono = now_mono
                 continue
             dist_m = min(ad for ad, _ in fwd_corners)
             if dist_m > _MAX_SCORE_RANGE_M:
@@ -532,7 +572,6 @@ class ACCTracker:
                 for cx, cz in train_pts
             ) - ref_pos
 
-            st = self.tracks.get(v.id)
             if st is None:
                 st = TrackState()
                 self.tracks[v.id] = st
@@ -543,11 +582,6 @@ class ACCTracker:
             road_w = road.trust_at(road_s)
 
             # Trail-arc offset baselines HIT / NO_ARC_HIT / NO_HISTORY (README §3).
-            v_yaw_rad = (
-                v._smooth_yaw
-                if v._smooth_yaw is not None
-                else math.radians(v.rotation.euler()[1])
-            )
             history = getattr(v, "_trail_history", []) or []
             trail = fit_trail(history, v_yaw_rad)
             # Evidence is observed motion, not fit success: a slow target with no

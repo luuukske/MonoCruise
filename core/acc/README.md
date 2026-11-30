@@ -497,8 +497,9 @@ The map path leaves ego on this tracker's own arc curvature and follows ego's
 lane at ego's current offset (`core/road_layout/README.md`, the predicted path),
 so near ego nothing moves. Map trust is **not** evidence: counting it as
 evidence bought a few more points of bend recall but let never-moved cars score
-past the stationary validation latch (§3). Without a map `map_ctx` is None and the tracker is bit-identical; the
-geometric lead failsafe keeps reading the raw arc laterals (§10). The road
+past the stationary validation latch (§3). Without a usable map path, the
+tracker uses the road/arc blend and the roadside check below. The geometric
+lead failsafe reads the raw arc laterals (§10). The road
 model itself is not fitted on map data: map rows inside the fit (an earlier
 experiment) inflated `trust_at`, which is calibrated on traffic-only fits.
 
@@ -518,6 +519,24 @@ locks in bends is mostly lock hold on the many more leads now locked. One
 low-speed TMP clip (`183b3427`, ego crawling on a lane apart from the main road)
 holds the whole rise of outer stationary locks on straights. Needs an in-game
 A/B before it ships; `map_data_enabled` switches it off.
+
+### Parked vehicles at bend entry without a map
+
+ACC shares AEB's bend-pose geometry (`core/aeb/bend_pose.py`) and uses its own
+steering/history curvature. Corroboration comes from nearby traffic on the same
+surface. The target's heading must agree with the turn and place its centre at
+least 3 m outside ego's estimated lane. Both speed estimates and the raw
+position history must indicate a stop. A validated in-lane lead, a confirmed
+crash, or a target with held position remains eligible, as does a TMP trailer
+whose linked tractor cannot be confirmed stopped.
+
+A roadside target is screened before scoring, blinker selection and the
+geometric rescue. Eligibility is re-evaluated every frame so a vehicle can
+return as soon as the evidence changes.
+
+In a 33-clip replay with recorded wheel geometry and maps disabled, the check
+removed 10 frames of primary-lead selection in `c5db3acb`. Lead selection stayed
+the same in the other 32 clips.
 
 ### Base arc: why the centreline is not a polynomial alone
 
@@ -1738,7 +1757,8 @@ centre gates, and `closing` is satisfied for free because it is not moving.
 `lateral_sigma_m` is the only push-back, and a body centred on a wrong arc
 survives it.
 
-Accepted for now, deliberately, with the driver's brake as the backstop. Two
+The bend-pose check in §9 covers a stop on the outside of a corroborated bend
+without a usable map path. For the other cases, two
 fixes were designed and **not built**, recorded so the analysis is not redone:
 
 - **Require trail evidence** (or `moving_validated`) to rescue. Closes the

@@ -1,12 +1,10 @@
-"""ACC corridor with the map path: a shoulder car at a bend leaves it, a lane car stays.
-
-Ego at the origin heading north (-Z), right is +X. The lane runs straight to
-5 m ahead, then bends right with R = 300 m. No map files, no clips.
-"""
+"""ACC lane and shoulder tracking on bends, with a synthetic map or traffic alone."""
 from __future__ import annotations
 
 import math
 from types import SimpleNamespace
+
+import pytest
 
 from core.acc.tracker import ACCTracker
 from core.road_layout.ego_lane import LineIndex
@@ -37,15 +35,22 @@ def _map():
     return SimpleNamespace(route=route, window=window)
 
 
-def _track(vehicle, map_snapshot, frames=45):
-    tracker = ACCTracker()
-    for i in range(frames):
-        tracker.update(
-            now_mono=100.0 + i * _DT, dt=_DT, vehicles=[vehicle],
+def _leads(tracker, vehicles, map_snapshot=None, *, first_frame=0, frames=45,
+           off_surface_ids=frozenset()):
+    for i in range(first_frame, first_frame + frames):
+        leads = tracker.update(
+            now_mono=100.0 + i * _DT, dt=_DT, vehicles=vehicles,
             ego_x=0.0, ego_z=0.0, ego_yaw_rad=0.0,
             ego_speed_ms=22.0, ego_steer=0.0, ego_history_kappa=0.0,
             blinker_left=False, blinker_right=False, map_snapshot=map_snapshot,
+            off_surface_ids=off_surface_ids,
         )
+    return {lead.vehicle.id for lead in leads}
+
+
+def _track(vehicle, map_snapshot):
+    tracker = ACCTracker()
+    _leads(tracker, [vehicle], map_snapshot)
     return tracker.tracks[vehicle.id]
 
 
@@ -67,3 +72,34 @@ def test_no_map_is_bit_identical():
     a = _track(car, None)
     b = _track(make_vehicle(5, 1.0, -60.0, 12.0), None)
     assert a.score == b.score and a.last_road_lat == b.last_road_lat
+
+
+@pytest.mark.parametrize("side", [-1, 1])
+def test_roadside_bend_pose_releases_an_existing_lead_without_a_map(side):
+    tracker = ACCTracker()
+    car = make_vehicle(1, 0.0, -49.0, 0.0, yaw_rad=side * 0.20)
+    parked_row = make_vehicle(2, 0.0, -55.0, 0.0, yaw_rad=side * 0.24)
+
+    assert 1 in _leads(tracker, [car])
+    assert tracker.tracks[1].failsafe_score > 0.0
+    assert 1 not in _leads(tracker, [car, parked_row], first_frame=45, frames=1)
+    assert 1 in _leads(tracker, [car, parked_row], first_frame=46,
+                       off_surface_ids=frozenset({2}))
+
+
+def test_measured_motion_prevents_a_false_stationary_drop():
+    car = make_vehicle(1, 0.0, -49.0, 0.0, yaw_rad=0.20, history_speed=3.0)
+    parked_row = make_vehicle(2, 0.0, -55.0, 0.0, yaw_rad=0.24)
+
+    assert 1 in _leads(ACCTracker(), [car, parked_row])
+
+
+def test_a_validated_in_lane_vehicle_stays_a_lead_when_it_stops():
+    tracker = ACCTracker()
+    moving = make_vehicle(1, 0.0, -49.0, 15.0)
+    stopped = make_vehicle(1, 0.0, -49.0, 0.0, yaw_rad=0.20)
+    parked_row = make_vehicle(2, 0.0, -55.0, 0.0, yaw_rad=0.24)
+
+    assert 1 in _leads(tracker, [moving])
+    assert tracker.tracks[1].moving_validated
+    assert 1 in _leads(tracker, [stopped, parked_row], first_frame=45)
