@@ -42,9 +42,12 @@ visual change is a hard cut on a tick.
 
 Kept, restyled:
 
+- Driveable lanes from the locally matched game map, including every prefab
+  driving curve, share a flat fill slightly brighter than the background.
+  Each lane is painted 0.30 m wider to close small gaps at joins. If no local
+  map matches the clip, the export uses the plain background.
 - Ground dots (10 m and 100 m lattice), through the same `draw_ground_markers`
-  as the debug view, drawn darker. They are the only world-anchored thing on
-  screen, so they are what makes speed, braking and turning readable.
+  as the debug view, drawn darker to show speed, braking and turning.
 - Ego body and predicted corridor. Ego always points straight up, as in the debug view.
 - Traffic bodies as plain rounded rectangles, each with its predicted path in one
   standard gray. Parked vehicles have a zero-length arc and draw none.

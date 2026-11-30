@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import shutil
 import subprocess
 import sys
@@ -12,6 +13,7 @@ from tools.clip_export import camera as camera_mod
 from tools.clip_export.timeline import Timeline, aeb_state, auto_window, with_rerun_decisions
 
 CREDIT_LINE = "anonymous contributed clip"
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -137,13 +139,20 @@ class Prepared:
 def prepare(clip, opts: ExportOptions, *, credit: str | None = None,
             times: list[float] | None = None, timeline: Timeline | None = None) -> Prepared:
     from tools.clip_export.painter import ShowcaseRenderer
+    from tools.map_replay import match_clip
 
     timeline = timeline if timeline is not None else build_timeline(clip, recompute=opts.recompute)
     times = times if times is not None else output_times(timeline, opts)
     states = timeline.states(times)
     cams = camera_mod.solve(states, opts.width, opts.height, timeline.primary_span)
+    try:
+        _, window = match_clip(clip)
+    except Exception:
+        logger.exception("clip export map match failed")
+        window = None
+    lanes = window.lanes if window is not None else ()
     renderer = ShowcaseRenderer(opts.width, opts.height, origin=timeline.origin,
-                                hud=opts.hud, credit=credit)
+                                hud=opts.hud, credit=credit, lanes=lanes)
     return Prepared(timeline, times, states, cams, renderer)
 
 
@@ -193,11 +202,12 @@ def render_still(clip, t: float, out: Path, opts: ExportOptions, *, credit: str 
 
     A ``t`` outside the window widens it to the whole clip so the camera still has context.
     """
-    job = prepare(clip, opts, credit=credit)
-    if not job.times[0] <= t <= job.times[-1]:
+    timeline = build_timeline(clip, recompute=opts.recompute)
+    times = output_times(timeline, opts)
+    if not times[0] <= t <= times[-1]:
         whole = ExportOptions(fps=opts.fps, speed=opts.speed, start=-1e9, end=1e9)
-        job = prepare(clip, opts, credit=credit, times=output_times(job.timeline, whole),
-                      timeline=job.timeline)
+        times = output_times(timeline, whole)
+    job = prepare(clip, opts, credit=credit, times=times, timeline=timeline)
     k = min(range(len(job.times)), key=lambda i: abs(job.times[i] - t))
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)

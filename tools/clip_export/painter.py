@@ -7,18 +7,24 @@ view draws and this one drops is listed in `tools/clip_export/README.md`.
 from __future__ import annotations
 
 import math
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
-    QBrush, QColor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter, QPen, QPolygonF,
-    QTransform,
+    QBrush, QColor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter, QPainterPath,
+    QPainterPathStroker, QPen, QPolygonF, QTransform,
 )
 
 from core.aeb.debug_grid import draw_ground_markers
+from core.road_layout.looks import LANE_WIDTH_M
 from tools.clip_export.camera import Camera
 from tools.clip_export.timeline import Body, Corridor, FrameState
 
+if TYPE_CHECKING:
+    from core.road_layout.game_map import MapLane
+
 BG = QColor(9, 11, 16)
+ROAD = QColor(20, 23, 30)
 DOT_MINOR = QColor(78, 80, 100, 170)
 DOT_MAJOR = QColor(125, 127, 160, 205)
 EGO = QColor(64, 168, 255)
@@ -54,6 +60,7 @@ STATE_LABELS = (
 _FONT_FAMILIES = ["Segoe UI Variable Display", "Segoe UI", "Inter", "Helvetica Neue",
                   "Arial", "DejaVu Sans"]
 _CULL_PAD_M = 30.0
+_ROAD_WIDTH_M = LANE_WIDTH_M + 0.30
 
 
 def with_alpha(c: QColor, a: float) -> QColor:
@@ -80,14 +87,33 @@ def _font(px: float, weight: QFont.Weight, spacing: float = 0.0) -> QFont:
     return f
 
 
+def _road_surface(lanes: tuple[MapLane, ...], origin: tuple[float, float]) -> QPainterPath:
+    ox, oz = origin
+    centerlines = QPainterPath()
+    for lane in lanes:
+        if len(lane.pts) < 2:
+            continue
+        x, z = lane.pts[0]
+        centerlines.moveTo(x - ox, z - oz)
+        for x, z in lane.pts[1:]:
+            centerlines.lineTo(x - ox, z - oz)
+    stroker = QPainterPathStroker()
+    stroker.setWidth(_ROAD_WIDTH_M)
+    stroker.setCapStyle(Qt.RoundCap)
+    stroker.setJoinStyle(Qt.RoundJoin)
+    return stroker.createStroke(centerlines)
+
+
 class ShowcaseRenderer:
     """Stateless per frame; holds fonts and the badge geometry so they are built once."""
 
     def __init__(self, width: int, height: int, *, origin: tuple[float, float],
-                 hud: bool = True, credit: str | None = None) -> None:
+                 hud: bool = True, credit: str | None = None,
+                 lanes: tuple[MapLane, ...] = ()) -> None:
         self.w, self.h = width, height
         self.s = min(width, height) / 1080.0
         self.origin = origin
+        self._road = _road_surface(lanes, origin)
         self.hud = hud
         self.credit = credit
         s = self.s
@@ -105,6 +131,10 @@ class ShowcaseRenderer:
         p = QPainter(img)
         p.setRenderHint(QPainter.Antialiasing, True)
         world = world_transform(cam, self.w, self.h)
+        if not self._road.isEmpty():
+            p.setTransform(world)
+            p.fillPath(self._road, ROAD)
+            p.resetTransform()
         self._dots(p, world)
 
         threat, threat_edge = (BRAKE, BRAKE_EDGE) if st.state == 2 else (WARN, WARN_EDGE)

@@ -243,6 +243,54 @@ def test_painter_draws_ego_where_the_camera_puts_it():
     assert _app is not None
 
 
+@pytest.mark.parametrize("matched", [True, False])
+def test_export_paints_road_and_all_prefab_lanes_from_the_matched_map(monkeypatch, matched):
+    from PySide6.QtWidgets import QApplication
+
+    from core.road_layout.game_map import LaneWindow, pack_lane
+    from core.road_layout.lanes import LaneLine
+    from tools import map_replay
+    from tools.clip_export.export import prepare
+    from tools.clip_export.painter import BG, ROAD, world_transform
+
+    app = QApplication.instance() or QApplication([])
+    ox, oz = 3210.5, -7410.5
+
+    def lane(kind, *points):
+        return LaneLine(kind, "", tuple((ox + x, 0.0, oz + z) for x, z in points))
+
+    lines = (
+        lane("road", (-12.0, 6.0), (0.0, 6.0)),
+        lane("road", (0.0, 10.5), (-12.0, 10.5)),
+        lane("prefab", (0.2, 6.0), (6.0, 6.0), (12.0, 3.0)),
+        lane("prefab", (0.2, 10.5), (6.0, 10.5), (12.0, 13.5)),
+    )
+    window = LaneWindow(lines, (), lanes=tuple(pack_lane(line) for line in lines))
+    monkeypatch.setattr(map_replay, "match_clip",
+                        lambda clip: ("ets2", window) if matched else (None, None))
+    frames = [_frame(t, ego=(ox, oz, 0.0), speed=0.0) for t in (0.0, TICK_S)]
+    timeline = Timeline(frames, ego_has_trailer=False)
+    opts = ExportOptions(width=800, height=600, hud=False)
+    job = prepare(object(), opts, times=[0.0], timeline=timeline)
+    cam = camera.Camera(0.0, 0.0, math.pi / 2.0, 20.0)
+    image = job.renderer.render(job.states[0], cam)
+    transform = world_transform(cam, opts.width, opts.height)
+
+    def pixel(x, z):
+        sx, sy = transform.map(x, z)
+        return image.pixelColor(round(sx), round(sy))
+
+    expected = ROAD if matched else BG
+    assert pixel(-6.0, 6.0) == expected
+    assert pixel(-6.0, 8.25) == expected
+    assert pixel(-6.0, 3.7) == expected
+    assert pixel(0.1, 6.0) == expected
+    assert pixel(10.0, 4.0) == expected
+    assert pixel(10.0, 12.5) == expected
+    assert pixel(-6.0, 3.4) == BG
+    assert app is not None
+
+
 def test_cli_refuses_a_contributed_clip_without_the_flag(monkeypatch, capsys):
     import tools.aeb_agent.corpus as corpus
     from tools.clip_export import cli
