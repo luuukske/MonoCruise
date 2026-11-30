@@ -36,7 +36,7 @@ from core.aeb.lane_frame import project_to_ego_arc, classify, Lane, road_ahead_i
 from core.aeb.capture import get_recorder, note_intervention
 from core.aeb.clip_schema import AEBTickRecord, AEBWarmState, ConsumedContext, LiveAEB
 from core.aeb.warning_player import WarningPlayer
-from core.aeb.avoidability import measured_stationary
+from core.aeb.avoidability import lane_track_dead, measured_stationary
 from core.aeb.overlap_ghosts import OverlapGhostHold
 from core.aeb.lane_track import (
     LaneTrackHold, clear_of_ego_track, keeps_own_lane, lane_change_clear, lane_drivable, lane_sight,
@@ -1048,6 +1048,13 @@ class AEBThread(BaseThread):
                 if in_ego or cut_in:
                     active.add(v.id)
         self._follow_threat_ids = active
+
+    def _lane_track_los(self, ctx, dist: float, cal) -> bool:
+        """The map holds the body dead in ego's lane, near and with ego calm in it (README lane track)."""
+        return (cal.lane_track_los and dist <= cal.lane_track_los_range_m
+                and lane_track_dead(ctx, cal)
+                and abs(self._road_paths.lane_drift_right) <= cal.lane_track_los_max_drift_ms
+                and abs(self._road_paths.lane_ego_right) <= cal.lane_track_los_max_offset_m)
 
     def _read_acc_lead_id(self) -> int | None:
         """ACC lead id for debug visualizer only; never raises."""
@@ -2188,7 +2195,8 @@ class AEBThread(BaseThread):
                         if (cal.los_veto_enabled
                                 and dist >= min_range
                                 and not getattr(v, "crash_confirmed", False)
-                                and not oncoming_closing_into(ctx, cal)):
+                                and not oncoming_closing_into(ctx, cal)
+                                and not self._lane_track_los(ctx, dist, cal)):
                             vetoed = d_miss_v is not None and d_miss_v > miss_bar
                         los_veto_memo[v.id] = vetoed
                         if vetoed:

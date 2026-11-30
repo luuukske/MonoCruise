@@ -461,6 +461,12 @@ class AEBCalibration:
     lane_track_hold_s: float = 0.25
     lane_track_min_along: float = 0.9
     lane_track_range_m: float = 150.0
+    # Body held on ego's track with its centreline this close, near, ego calm: no LOS veto (README).
+    lane_track_dead_m: float = 1.0
+    lane_track_los: bool = True
+    lane_track_los_range_m: float = 50.0
+    lane_track_los_max_drift_ms: float = 0.6
+    lane_track_los_max_offset_m: float = 1.0
     # Lane clear and lane keep trust ego to follow its lane only through bends that need no
     # more lateral accel than this at ego's speed (README). Must stay under 10 (R 60 at 90 km/h).
     lane_follow_max_lat_ms2: float = 9.9

@@ -1269,7 +1269,27 @@ mover also travels along the lane (cosine 0.9 or more), and that has held for
 - `AvoidabilityGate` overrides a guess stage's drop of a parked one, and `BendPoseFilter`
   keeps a parked one by the same rule (it runs outside the gate);
 - with `lane_track_certain` it counts as in ego's lane for the engage grade
-  (`certain_geom_ids`) and its lane is trusted beyond `lane_confidence_range_m`.
+  (`certain_geom_ids`) and its lane is trusted beyond `lane_confidence_range_m`;
+- with `lane_track_los` (on, 2026-11-30: Lukas asked for the map to win back missed brakes)
+  the LOS veto skips a body whose centreline is within `lane_track_dead_m` (1.0 m) of ego's
+  track and `lane_track_los_range_m` (50 m) away, not head-on or reversing, while ego keeps
+  within `lane_track_los_max_offset_m` (1.0 m) of its lane centre and drifts across it at no
+  more than `lane_track_los_max_drift_ms` (0.6 m/s). Round a bend the straight CBDR miss of a
+  lead braking in ego's own lane reads 10 to 30 m (`81fb90e3`).
+
+Lane track LOS, map corpus against the build before it: 11 positives back (severity 3:
+`48e62b35`, `6f79e464`, `29a35d5d`), none lost, 2 false-brake clips added (`99c512ce`,
+`c50788b8`) and 2 strays (`a7b3483a`, `7117b4d3`, early brakes for the same obstacle). Without
+the range and ego guards it added 5 false-brake clips and 13 strays: bodies 52 to 100 m out and
+ego moving across its lane. The drift bar sits between 0.58 m/s (`81fb90e3`, kept) and
+0.63 m/s (a stray), so move it only with a map corpus run. The same rule for movers in
+`OutOfLaneParallelFilter` moved nothing: the in-lane movers that stage drops in missed
+positives are leads pulling away, not the threat. A 1.3 m band also brakes `805e5a14`, which
+`test_clip_805e5a14` pins as roadside vehicles to warn for, not brake. Nor for co-directional movers in
+`EgoEvasionFilter`: 1 positive (`ba144e02`) for 2 false-brake clips, 7 strays and 8 false
+warns. Missed positives whose in-lane lead never
+collides in the geometry (about 40 on the map corpus) mostly show a lead at constant speed:
+nothing for the map to add.
 
 **Lane clear: a parked body clear of ego's track stays out of lane.** On by
 default since 2026-11-18 (`lane_clear_stationary`, Lukas), see the end of this

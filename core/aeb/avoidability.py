@@ -133,6 +133,13 @@ def tmp_crossing_in(ctx: "FilterContext", cal: AEBCalibration) -> bool:
     return abs(-ctx.dx * ctx.ego_fwd_z + ctx.dz * ctx.ego_fwd_x) <= cal.tmp_cross_gate_head_on_lat_m
 
 
+def lane_track_dead(ctx: "FilterContext", cal: AEBCalibration) -> bool:
+    """The map holds the body on ego's own track, its centreline within ``lane_track_dead_m`` (README)."""
+    sight = getattr(ctx, "lane_sight", None)
+    return (sight is not None and sight.reach <= cal.lane_track_dead_m
+            and not ctx.head_on and not ctx.reversing and lane_track_held(ctx, cal))
+
+
 class AvoidabilityGate:
     """Wraps a stage that drops a stationary body (``oncoming``: a drifting-in car, ``crossing``:
     a TMP crosser) on a guess. The drop stands only while braking could still stop short of the body.

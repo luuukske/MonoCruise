@@ -19,6 +19,7 @@ renames it to the released version and starts a fresh `[Unreleased]` above it.
 
 #### Automatic Emergency Braking (AEB)
 - **Braking for vehicles a lane or more beside you**: AEB could brake for a vehicle driving in another lane, one ending its lane change in the next lane, or an oncoming car passing in its own lane, also on bends, because it trusted their wobbly measured path too much. It now trusts that guess for a shorter time and judges an oncoming car a lane over by where it is on the road, so a cut-in from further over is braked for a moment later.
+- **No braking for a car braking ahead on a bend**: AEB could hold off for a car braking in your lane round a bend because its line of sight pointed off the road. With map data it now trusts the map that the car is in your lane.
 - **Braking at junctions for traffic that clears or stays in its lane**: AEB could brake for a car crossing or turning in front of you that was going to clear, or for traffic on the road you were turning onto. It now expects a turn to end in its lane and, like a driver, waits a moment longer before braking for crossing traffic.
 
 ## [1.2.0-preview.1] - 2026-11-26
