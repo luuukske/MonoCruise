@@ -12,6 +12,9 @@ renames it to the released version and starts a fresh `[Unreleased]` above it.
 
 ## [Unreleased]
 
+### Added
+- **ACC slows down for bends.** With map data, ACC spreads braking over the approach, holds a steady speed through the bend for your selected profile and speeds back up on the straights between bends. Short bends are taken at the speed you would drive them cutting the corner.
+
 ### Changed
 - **Close-follow warning hard to notice**: the warning triangle alone was easy to miss, so the vehicle on the panel now turns orange with it.
 

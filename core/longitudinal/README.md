@@ -244,5 +244,89 @@ Do not treat a held floor as the bypass. That was the case this exists to refuse
 
 ## ACC child (`acc.py`)
 
-Following-distance cap only; set-speed PID stays in `CruiseController`. Inner law:
+The ACC child takes the lower of the following-distance and corner commands. The set-speed PID stays in `CruiseController`. Inner following law:
 `core/cruise_control_thread/acc_controller.py` and `core/acc/ACC_ARCHITECTURE.md`.
+
+### Corner speed
+
+With ACC engaged and a fresh map, `corner_speed.py` limits the speed for the
+curvature of ego's lane ahead, even on an empty road. Bends faster than the
+profile's limit are left to the set speed.
+
+**Profile on a world grid.** Curvature is measured at stations every 2.5 m of
+travel, numbered from ego's own odometer, so a station is the same piece of
+road on every route rebuild. It is the least-squares slope of the lane's
+heading over +-17.5 m of stations, then the widest reading over the next 17.5 m,
+so a bend reads tight from its first metre and eases where it eases (widened
+both ways it kept the bend 17.5 m past its exit and the pull out of it came
+late). Headings come from the map's own segments, never from the foot segment,
+which moves with ego: a grid resampled from the foot read different radii on
+successive frames of the same circular bend. A half metre kink on a straight
+reads as a radius of several hundred metres. A station keeps its value once the
+route ahead no longer covers it fully (the first 30 m or so), and for 3 s while
+a fresh map has no usable route (none, more than 3 m off the lane or 20 degrees
+off its heading). A foot that jumps more than 30 m beyond the travelled
+distance clears the grid.
+
+**Corner cutting.** Drivers cut bends, and a short bend is driven on a much
+wider radius than its lane. The estimate: the driver's line is the lane averaged
+over the widest window (35 to 60 m) whose average stays within 0.9 m of the lane
+at that station, and its curvature is the heading the lane turns over that window.
+0.9 m is under half the 2 m a 4.5 m ETS2 lane leaves beside a 2.5 m truck (Lukas,
+2026-12-01, down from 1.5 m). A station takes the lower of that and the plain fit,
+so cutting never makes a bend tighter, and it stays below the racing line with the
+same swing (`R + w/2 * cot^2(turn/4)` for a swing `w`). The gain is on shallow
+bends: 10 degrees of 60 m reads 258 m (147 m plain fit), 20 degrees of 60 m 100 m
+(80 m), a 10 degree kink about 130 km/h on Normal. Bends of 30 degrees or more and
+tight short ones keep the plain fit, and a long bend its own radius. Only windows that fit both ways count, so a station is
+published once 30 m of lane lies beyond it: a cut that grew as more lane came into
+view would brake for a bend at the horizon, then let go. The search skips
+stations flatter than 600 m and costs about 0.4 ms per map tick (1 ms at a
+junction with branches).
+
+**Branches.** Every route the map cannot rule out counts: ego's route and its
+`alternatives` (branches at a tip, lanes ego could equally be on). At each station
+the gentlest of them sets the limit, so ACC never slows for a turn the driver may
+not take, and a junction or a sibling lane never switches the planner off. Once ego
+is on a turning lane on its own, that lane's limit applies.
+
+**Limits and plan.** Each profile sets the lateral accel it drives bends at
+(`corner_lat_ms2`: Efficiency 4.6, Normal 5.5, Sport 6.3 m/s^2, on the cut line) and its planned
+brake into them (`corner_brake_share` of `cc_accel_min_ms2`: 60, 80, 100 %).
+The plan brakes into every limit at that decel and climbs out of it at the
+profile's own comfort accel (0.5 to 1.5 m/s^2), so between bends it speeds up
+and brakes late, the way a driver does.
+
+**Command.** The demand follows the plan: the constant accel that meets it at
+every point of a 2 s preview, measured from 0.5 s ahead for brake response,
+with points within 1 s of travel (7.5 m at least) sharing that distance so a
+small excess near ego cannot stab the brake. Two rules sit on top:
+
+- A pull between bends starts only if the plan lets ego run 1.5 m/s faster for
+  6 s of travel without first peaking short of that and falling back; otherwise
+  ego holds its speed. Once started it runs until the plan brakes. On a winding
+  road the plan rises and falls by a metre a second every curvature wave, and
+  following it pulled and braked on each one.
+- A bend seen too late for the plan (ego already above it) gets the constant
+  decel that still meets every limit, `(v_limit^2 - v^2) / (2 d)`, no more: one
+  firm brake instead of a hard stab that eases off. It can reach twice the
+  configured cruise decel (2 m/s^2 by default).
+
+The first planner switched between "ahead" and "here" targets, and every
+switch stepped the target and swung the throttle; the second followed only the
+constant-decel line, which held speed on short straights between bends.
+
+`CornerCommand` turns the demand into a cap: a 0.3 s low-pass and a 1.2 m/s^3
+jerk limit on entry, and a release toward the cruise bid at the same jerk limit.
+That includes losing the map: with no snapshot or a stale one the grid is cleared
+at once, but the brake is let go over about a second, never in one tick (the old
+planner dropped up to 2 m/s^2 of brake in one tick each time a junction or a map
+gap reset it). A tick with dt 0 holds both the planner and the command: on
+release builds `time.monotonic()` steps in 15.6 ms, so above about 64 Hz such
+ticks are routine, and resetting on them dropped the brake the same way. Traffic
+braking still takes the lower command on the same tick.
+
+`tests/longitudinal/test_corner_speed.py` drives closed loops through winding,
+tightening and jittered roads and pins the jerk limit and the number of command
+swings; do not trade those for speed. Their lateral accel is measured on the
+cut line, and the cut is pinned between the plain radius and the racing line.

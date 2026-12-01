@@ -1,9 +1,20 @@
 """Fakes for driving CruiseControlThread without real threads. See core/longitudinal/README.md."""
 from __future__ import annotations
 
+import math
 import threading
 
 from core.longitudinal.base import LongCtx
+from core.road_layout.ego_route import LaneRoute
+
+
+def bend(straight_m, radius, length=250):
+    """A straight approach to a circular bend, sampled every metre."""
+    pts = []
+    for s in range(length + 1):
+        arc = max(0, s - straight_m) / radius
+        pts.append((min(s, straight_m) + radius * math.sin(arc), radius * (1.0 - math.cos(arc))))
+    return LaneRoute(tuple(pts), 0.0, 0.0, 0, "road", 1, (), length, None)
 
 
 def make_ctx(speed_ms: float, *, dt: float = 0.02, now: float = 0.0, **overrides) -> LongCtx:

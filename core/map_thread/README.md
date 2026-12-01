@@ -121,8 +121,12 @@ review uses.
   parked body or a lane-keeping mover that is clear of it. Nothing else may
   drop a target or move a decision, and never the FF, disarm, holds or latches:
   a latched or crash-confirmed body is never let go on the map's word.
-- ACC: laterals for scoring and the corridor, nested over the road model and
-  the arc. Never the gap law, never the geometric lead failsafe.
+- ACC uses mapped laterals for scoring and the corridor. Its separate corner
+  speed cap uses the curvature of ego's lane and of every branch the route
+  cannot rule out, the gentlest one winning (core/longitudinal/README.md,
+  Corner speed). With no map or a stale one it lets go of its brake at its jerk
+  limit, never in one tick; that release is the one way it differs from no map.
+  The gap law and geometric lead failsafe keep their own braking authority.
 
 ## What it must not do
 

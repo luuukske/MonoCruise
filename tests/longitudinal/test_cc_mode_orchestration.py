@@ -6,13 +6,19 @@ whatever config.json happens to hold.
 """
 from __future__ import annotations
 
+import time
+from dataclasses import replace
+
 import pytest
 
+from core.map_thread.thread import MapSnapshot
 from core.cruise_control_thread.thread import CruiseControlThread
 from core.settings import Settings
 from core.thread_management.registry import registry
 from tests.longitudinal.harness import (
+    Data,
     FakeThread,
+    bend,
     pedal_data,
     sending_data,
     telemetry_data,
@@ -88,6 +94,42 @@ def test_cc_bids_and_is_labelled_cc(rig):
     thread.loop()
     assert thread.data.active is True
     assert thread.data.active_controller == "cc"
+
+
+def test_corner_braking_through_the_cruise_loop(rig, monkeypatch):
+    thread, tel, _, _, settings = rig
+    monkeypatch.setattr(settings, "cc_accel_min_ms2", -1.0)
+    monkeypatch.setattr(settings, "cc_accel_profile", "Normal")
+    clock = [time.monotonic()]
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    worker = FakeThread("map_thread", Data(snapshot=None))
+    registry.replace(worker)
+
+    def tick(route=None, age=0.0):
+        clock[0] += 0.05
+        snapshot = None if route is None else MapSnapshot("ready", route=route, t_mono=clock[0] - age)
+        worker.data.set(snapshot=snapshot)
+        thread.loop()
+        return tel.data.commanded_accel_ms2
+
+    try:
+        _engage_cc(thread)
+        assert tick(bend(15, 50)) == 0.0
+        monkeypatch.setattr(settings, "acc_enabled", True)
+        braking = [tick(bend(15, 50)) for _ in range(5)]
+        assert braking == pytest.approx([-0.06, -0.12, -0.18, -0.24, -0.30], abs=1e-6)
+        assert thread._cc_ctrl.target_speed_kmh == TARGET_KMH
+        # A stale map clears the profile, and the brake is let go at the jerk limit, not in one tick.
+        released = [tick(bend(15, 50), age=1.0) for _ in range(5)]
+        assert released == pytest.approx([-0.24, -0.18, -0.12, -0.06, 0.0], abs=1e-6)
+        tel.data.set(speed=75.0 / 3.6)
+        assert tick(bend(250, 50)) > 0.0
+        assert thread._cc_ctrl.target_speed_kmh == TARGET_KMH
+        tel.data.set(speed=SPEED_KMH / 3.6)
+        monkeypatch.setattr(thread._acc_ctrl._inner, "accel_cap_ms2", lambda *_: -4.0)
+        assert tick(bend(15, 50)) == -4.0
+    finally:
+        registry.unregister("map_thread")
 
 
 def test_user_gas_override_latches_and_hands_the_cap_to_the_limiter(rig):

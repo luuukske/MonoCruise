@@ -21,6 +21,10 @@ class AccelProfile:
     rise_jerk_ms3: float
     # No shape, settings rail or rise limit. The speed error is the bid.
     uncapped: bool = False
+    # Mapped bends: the lateral accel ACC drives them at, and its planned brake into them
+    # as a share of the CC brake (`cc_accel_min_ms2`). See README, Corner speed.
+    corner_lat_ms2: float = 5.5
+    corner_brake_share: float = 0.8
 
 
 # Same curve family for both comfort profiles, so Efficiency feels like a softer
@@ -31,6 +35,8 @@ EFFICIENCY = AccelProfile(
     half_ms=32.0 / 3.6,
     cruise_ms2=0.35,
     rise_jerk_ms3=1.0,
+    corner_lat_ms2=4.6,
+    corner_brake_share=0.6,
 )
 
 NORMAL = AccelProfile(
@@ -39,6 +45,8 @@ NORMAL = AccelProfile(
     half_ms=45.0 / 3.6,
     cruise_ms2=0.50,
     rise_jerk_ms3=2.0,
+    corner_lat_ms2=5.5,
+    corner_brake_share=0.8,
 )
 
 SPORT = AccelProfile(
@@ -47,6 +55,8 @@ SPORT = AccelProfile(
     half_ms=45.0 / 3.6,
     cruise_ms2=_UNCAPPED_BID_MS2,
     rise_jerk_ms3=math.inf,
+    corner_lat_ms2=6.3,
+    corner_brake_share=1.0,
     uncapped=True,
 )
 
