@@ -35,20 +35,21 @@ def _vehicle(vid, x, z, speed, *, trailers=(), crash=False):
     )
 
 
-def _turner(x: float, **kw):
+def _turner(x: float, speed: float = _V, d_miss=None, d_miss_rate=None, **kw):
     """Ego at the origin heading -z; a car 30 m ahead at ``x`` driving +x and turning toward ego."""
     ego_arc = build_arc(0.0, 0.0, 0.0, _EGO_V, 0.0, CAL.ego_half_width, 3.0)
     yaw = _yaw(1.0, 0.0)
     kappa = next(k for k in (1.0 / _R, -1.0 / _R)
-                 if build_arc(x, _Z0, yaw, _V, k, 0.9, 3.0).position_at_dist(2.0)[1] > _Z0)
-    body = build_arc(x, _Z0, yaw, _V, kappa, 0.9, 3.0, fwd_len=2.25, back_len=2.25)
+                 if build_arc(x, _Z0, yaw, speed, k, 0.9, 3.0).position_at_dist(2.0)[1] > _Z0)
+    body = build_arc(x, _Z0, yaw, speed, kappa, 0.9, 3.0, fwd_len=2.25, back_len=2.25)
     return SimpleNamespace(
-        v=_vehicle(11, x, _Z0, _V, **kw), v_yaw_rad=yaw, veh_fwd_x=1.0, veh_fwd_z=0.0,
-        abs_v_speed=_V, v_curvature=kappa, dx=x, dz=_Z0, ego_fwd_x=0.0, ego_fwd_z=-1.0,
+        v=_vehicle(11, x, _Z0, speed, **kw), v_yaw_rad=yaw, veh_fwd_x=1.0, veh_fwd_z=0.0,
+        abs_v_speed=speed, v_curvature=kappa, dx=x, dz=_Z0, ego_fwd_x=0.0, ego_fwd_z=-1.0,
         ego_hw=CAL.ego_half_width, ego_arc=ego_arc, ego_speed=_EGO_V, ego_curvature=0.0,
         all_target_arcs=[body], lane=Lane.OFF_ROAD, dynamic_horizon=3.0, head_on=False,
         near_head_on=False, co_directional=False, reversing=False,
         latched_threat_ids=set(), follow_threat_ids=set(), cal=CAL,
+        d_miss=d_miss, d_miss_rate=d_miss_rate,
     )
 
 
@@ -75,6 +76,27 @@ def test_a_turning_rig_settles_only_with_the_rig_switch():
     ctx = _turner(-2.0 - _R, trailers=[object()])
     assert _tc(ctx)
     assert not _tc(ctx, replace(CAL, turn_settle_rigs=False))
+
+
+def test_a_turner_that_can_finish_its_turn_clear_of_ego_is_dropped():
+    # 14 m off at 7 m/s: its held turn crosses ego's line, a turn traffic makes stays clear.
+    ctx = _turner(-14.0, speed=7.0)
+    assert _tc(ctx)
+    assert not _tc(ctx, replace(CAL, turn_settle_tighten_scale=1.0))
+
+
+def test_a_turner_that_could_only_stay_clear_on_a_harder_turn_than_traffic_makes_is_kept():
+    # The same turn at 11 m/s would need more sideways accel than the measured envelope.
+    assert not _tc(_turner(-14.0, speed=11.0))
+
+
+def test_a_tightening_turner_on_a_measured_line_through_ego_is_kept():
+    assert not _tc(_turner(-14.0, speed=7.0, d_miss=0.3, d_miss_rate=-2.0))
+    assert _tc(_turner(-14.0, speed=7.0, d_miss=0.3, d_miss_rate=0.5))
+
+
+def test_a_crashed_car_is_never_settled_on_a_tighter_turn():
+    assert not _tc(_turner(-14.0, speed=7.0, crash=True))
 
 
 def _ego_turn(side_m: float, *, against: bool = True, kappa: float = 0.05):

@@ -18,14 +18,14 @@ if TYPE_CHECKING:
 
 
 def turn_completed_path(
-    ctx: "FilterContext", cal: AEBCalibration, n: int = 24,
+    ctx: "FilterContext", cal: AEBCalibration, n: int = 24, kappa_scale: float = 1.0,
 ) -> list[tuple[float, float, float, float]] | None:
     """(x, z, ux, uz) samples of a target that turns until anti-parallel to ego, then holds.
 
     None when the target is not turning toward anti-parallel.
     """
     v = ctx.v
-    kappa = abs(ctx.v_curvature)
+    kappa = abs(ctx.v_curvature) * kappa_scale
     length = ctx.abs_v_speed * ctx.dynamic_horizon
     if length < 1.0 or kappa < 1e-6:
         return None
@@ -92,7 +92,6 @@ class TurnCompletionFilter:
                + cal.turn_complete_clear_m)
         half_len = ctx.v.size.length / 2.0
         arc = ctx.ego_arc
-        reach = arc.arc_length
         settle = 0.0 if getattr(ctx.v, "crash_confirmed", False) else cal.turn_settle_lane_m
         side0 = _signed_offset(arc, ctx.v.position.x, ctx.v.position.z) if settle > 0.0 else 0.0
         # A car still a lane or more off settles in the lane on its own side (README settle lane).
@@ -100,15 +99,44 @@ class TurnCompletionFilter:
         rig = ctx.v.is_trailer or bool(ctx.v.trailers)
         if rig and settle <= 0.0:
             return _PASS
-        for x, z, ux, uz in path:
-            for off in (-half_len, 0.0, half_len):
-                px, pz = x + off * ux, z + off * uz
-                s, d_abs = project_to_ego_arc(arc, px, pz)
-                if not 0.0 <= s <= reach or d_abs >= bar:
-                    continue
-                if settle <= 0.0 or _signed_offset(arc, px, pz) * side0 <= 0.0:
-                    return _PASS
+        if _reaches_corridor(path, arc, bar, half_len, side0 if settle > 0.0 else 0.0):
+            # A turn tightens as it goes: a little more keeps a settler on its side (README).
+            if settle <= 0.0 or not _tightened_turn_settles(ctx, cal, arc, bar, half_len):
+                return _PASS
         return _suppress("TurnCompletionFilter")
+
+
+def _reaches_corridor(path, arc, bar: float, half_len: float, side0: float) -> bool:
+    """A body sample inside the corridor bar; with ``side0`` set, only one across ego's line."""
+    reach = arc.arc_length
+    for x, z, ux, uz in path:
+        for off in (-half_len, 0.0, half_len):
+            px, pz = x + off * ux, z + off * uz
+            s, d_abs = project_to_ego_arc(arc, px, pz)
+            if not 0.0 <= s <= reach or d_abs >= bar:
+                continue
+            if side0 == 0.0 or _signed_offset(arc, px, pz) * side0 <= 0.0:
+                return True
+    return False
+
+
+def _tightened_turn_settles(ctx: "FilterContext", cal: AEBCalibration, arc, bar: float,
+                            half_len: float) -> bool:
+    """The tightest turn traffic makes, from the turn it shows, keeps its body out of the corridor."""
+    d_miss = getattr(ctx, "d_miss", None)
+    rate = getattr(ctx, "d_miss_rate", None)
+    # A measured line closing through ego's width outranks the guess.
+    if (d_miss is not None and rate is not None and d_miss <= ctx.ego_hw
+            and rate <= cal.turn_settle_tighten_keep_rate_mps):
+        return False
+    kappa = abs(ctx.v_curvature)
+    scale = min(cal.turn_settle_tighten_scale,
+                cal.turn_settle_tighten_ms2 / max(kappa * ctx.abs_v_speed ** 2, 1e-9),
+                cal.turn_settle_tighten_max_kappa / max(kappa, 1e-9))
+    if scale <= 1.0:
+        return False
+    path = turn_completed_path(ctx, cal, kappa_scale=scale)
+    return path is not None and not _reaches_corridor(path, arc, bar, half_len, 0.0)
 
 
 def _signed_offset(arc, x: float, z: float) -> float:

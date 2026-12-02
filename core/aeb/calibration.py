@@ -139,6 +139,13 @@ class AEBCalibration:
     # crosses ego's line (m, 0 off; README settle lane).
     turn_settle_lane_m: float = 3.9
     turn_settle_rigs: bool = True
+    # A settling turner whose held turn crosses ego's line is dropped when a turn traffic makes
+    # (up to this many times its own, sideways accel and curvature caps) clears the corridor (README).
+    turn_settle_tighten_scale: float = 3.0
+    turn_settle_tighten_ms2: float = 7.5
+    turn_settle_tighten_max_kappa: float = 0.15
+    # Kept while the measured line runs inside ego's half width closing at this rate (m/s).
+    turn_settle_tighten_keep_rate_mps: float = -1.0
     # Ego turning at least this hard ends running against a straight target this far (m, 0 off)
     # off its line all the way (README ego settle).
     ego_settle_lane_m: float = 3.0

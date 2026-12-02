@@ -779,6 +779,39 @@ counts them. The rigs part alone is 8 of the 23 clips. 3.0 m clears the same
 clips. Head-on turners (`fwd_dot` past -0.7) were measured and not kept: 11 more
 cleared for 15 positives lost.
 
+**Tightened settle (2026-12-03, Lukas: filter the whole class of side turners swinging toward
+ego, not one clip; not yet confirmed in game).** Mid-turn the measured curvature is a fraction
+of the curvature the turn ends on: drivers start gently and tighten into the lane. Held at the
+measured curvature the turn sweeps across ego's line, so every settler was kept until it had
+nearly finished turning, by which time AEB had braked (`5651382b`: an AI truck out of a side
+road on the left, 12.6 m off at 28 km/h turning at 0.058 1/m, braked 9.4 m/s^2 at 74 km/h for
+0.5 s; it passed 5.4 m left). A settler whose held turn crosses ego's line is now asked the
+question a driver asks: can it still finish its turn clear of ego with a turn traffic makes?
+The stage reruns the turn-then-hold path at the tightest curvature three caps allow
+(`turn_settle_tighten_scale`, 3 times its own curvature, so a straight crosser is never guessed
+into a turn; `turn_settle_tighten_ms2`, 7.5 m/s^2 sideways; `turn_settle_tighten_max_kappa`,
+0.15 1/m) and drops the target only when that path keeps every body sample out of the corridor
+bar, not merely on its own side: the close swing-ins the corpus labels as threats ended 1.8 to
+3.2 m from ego's line (`d5f39aa2`, `faf8d27e`), the settlers 4 to 18 m. A measured line inside
+ego's half width closing at `turn_settle_tighten_keep_rate_mps` (-1.0 m/s) or faster keeps the
+target (`533ee71b`). The caps are the measured turn envelope of traffic, not a fit: over 600
+clips, turning AI cars at 6 to 12 m/s pull 7.6 to 9.5 m/s^2 sideways at p99 and AI trucks 5.7
+to 7.1, curvature p90 0.08 to 0.1 and p99 0.1 to 0.2.
+
+Measured against `235dfcb` without a map: 19 false-brake clips cleared, no stray onset added,
+`2d0b1a3d` (sev 1, a truck crossing ahead of ego in a right bend, closest real gap 13.4 m)
+lost, `efc13cec` (sev 5) loses only its brake 1.5 s before its window, `533ee71b` and
+`65b46b8a` (sev 1) brake 0.11 and 0.04 s later inside their windows. With the map: 14 cleared
+(the map already cleared the rest), `fe811101` (tn) no longer brakes, the same single loss. On
+811 unlabelled clips since 1.2.0-preview.1 five brakes of the class went (`5651382b`,
+`62a940ad`, `66bb1623`, `878c3cf1`, `bdb29c30`) and nothing else moved. A first draft (1.5
+times its curvature, 4 m/s^2, on its own side only) cleared 7. What the stage cannot see: a
+turner whose turn is not yet measurable at the onset (`|v_curvature|` under
+`turn_complete_min_kappa`; 13 labelled false brakes, e.g. `13c1cd55`, `b961f8c4`) is a straight
+crosser aimed at ego until it turns. Those slow about 9 km/h over 2 s on a measured line that is
+not closing, but so do real crossers (`e46cb09b`, `7214bc39`, `c45171d1`), so they are left to
+the map's junction layout.
+
 ### `EgoSettleFilter`
 
 The mirror of the settle lane, for ego (2026-11-30, not yet confirmed in game).
