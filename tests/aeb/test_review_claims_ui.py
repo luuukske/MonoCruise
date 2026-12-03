@@ -52,7 +52,10 @@ class _FakeClient:
         return DoneResult(done=len(ids))
 
     def states(self, ids):
-        return {}
+        # The server reports the claim it refused, so a refresh must not erase it.
+        if self.granted:
+            return {}
+        return {cid: self.claim_of({"state": "open", "by": self.holder}) for cid in self.claimed if cid in ids}
 
     def submit_label(self, cid, label):
         self.labels.append((cid, label))

@@ -40,6 +40,9 @@ OVERSIZED_FILES = {
 }
 FILE_LINE_CEILING = 1200
 
+# Gitignored folders that exist only on Lukas's machine; docs may point into them.
+LOCAL_ONLY_DOC_PREFIXES = ("tools/aeb_corpus_run/",)
+
 
 @lru_cache(maxsize=1)
 def _git_ignored_py() -> frozenset[str]:
@@ -272,6 +275,8 @@ def test_agent_docs_only_point_at_files_that_exist():
             for match in ref.findall(line):
                 if "/" not in match and match not in {"AGENTS.md", "README.md"}:
                     continue  # bare filename: could be any of several, skip
+                if match.startswith(LOCAL_ONLY_DOC_PREFIXES):
+                    continue
                 candidates = [REPO / match, doc.parent / match]
                 if not any(c.exists() for c in candidates):
                     offenders.append(f"{_rel(doc)}:{lineno} -> {match}")
