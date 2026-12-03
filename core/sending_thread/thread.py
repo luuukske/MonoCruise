@@ -326,13 +326,13 @@ class AEBDecelController:
         if commanded <= 0.0:
             return 0.0
         if not self._prefill_done:
-            if (
-                commanded >= _AEB_PREFILL_MIN_FRAC * full_decel
-                and now - self._engaged_at < _AEB_PREFILL_MAX_S
-                and measured_decel_ms2 < _AEB_PREFILL_END_FRAC * commanded
-            ):
+            near_full = commanded >= _AEB_PREFILL_MIN_FRAC * full_decel
+            in_window = now - self._engaged_at < _AEB_PREFILL_MAX_S
+            if near_full and in_window and measured_decel_ms2 < _AEB_PREFILL_END_FRAC * commanded:
                 return 1.0
-            self._prefill_done = True
+            # AEB's soft first stage leaves the pre-fill to its full stage, on the same clock.
+            if near_full or not in_window:
+                self._prefill_done = True
         bias = self._bias_ms2
         if now - self._engaged_at < _AEB_ONSET_GUARD_S:
             bias = min(bias, 0.0)

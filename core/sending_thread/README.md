@@ -613,6 +613,10 @@ supplies the correction.
   With a plant that builds like that, 90% of the command arrives in 0.15 s instead of 0.37 s
   (0.22 s instead of 0.91 s on a truck 15% weaker than believed) and peaks at 1.1x. Routine
   commands never pre-fill, which `test_a_routine_command_never_opens_at_full_pedal` pins.
+  A command under the 75 % mark does not use the pre-fill up: AEB's soft first stage
+  (`core/aeb/README.md`, two-stage entry) publishes 30 % for 0.1 s, and its full stage then
+  pre-fills on the same 0.35 s clock. Used up on the soft tick, the full stage built at
+  partial-pedal speed.
   This is not the 2026-08-11 engagement slam: that one was merged by `max` and held the
   pedal at 1.0 for the whole event; this one ends on the controller's own clock.
 - **Slider axis** (`AebPedalAxis`): the controller's pedal is a point on its capacity's

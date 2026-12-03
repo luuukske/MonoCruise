@@ -2486,6 +2486,75 @@ aeb.snapshot                       # AEBSnapshot: full debug state
 8. Head-on targets: modelled as also braking at `full_brake_decel (7.8 m/s²)`
    inside the collision pipeline (unchanged).
 
+### Two-stage entry and release hold (on since 2026-12-03, Lukas, not yet confirmed in game)
+
+Both soften phantom triggers at a measured cost to real ones. Lukas weighed the numbers below
+and asked for both; do not loosen either, or turn one off, without him.
+
+**Two-stage entry.** An engagement brakes in full at once when its target is certain in-lane
+geometry (`certain_engage`), latched (a re-engagement on a threat already braked for) or
+crash-confirmed. Every other engagement (near-certain, oblique, the TMP crossing confirm and
+the TTB slam on anything else) starts with `aeb_soft_stage_s` (0.1 s) at
+`aeb_soft_stage_frac` (30 %) of `capability_decel`. The soft stage clips what is published,
+not what is tracked: the target, the FF floor and the published demand are all capped,
+because `AEBDecelController` brakes in full on any of them (`demand >= full_decel` returns
+pedal 1.0), while the internal target keeps stepping and slewing as before, so from 0.1 s on
+the outputs are exactly the single-stage ones. Clipping the tracked target instead lost
+the onset step that keeps braking through a demand flicker (`54617051`). The controller's
+onset pre-fill is not used up by a soft command: it fires when the full stage arrives, on
+the same 0.35 s clock (`core/sending_thread/README.md`, onset pre-fill). Without that, the
+full stage built at partial-pedal speed (`16e65bcc`).
+
+Why 0.1 s: there is no budget for more. At the 0.85 bar the stop sim (stationary obstacle,
+slam-fitted plant) still stops every rig at 30-120 km/h with 0.1 s at 30 % at p90 build-up,
+residual down from ~0.5 m to 0.1-0.45 m; 0.2 s collides at p90 on the bobtail and at
+30-50 km/h on every rig, and 0.3 s collides at median build-up
+(`tests/aeb/test_two_stage_entry.py` pins both ends). Onset features cannot route the
+triggers either: over 82 false-brake and 526 real onsets a grouped-CV classifier scored
+AUC 0.70-0.76, every false-brake cause class (adjacent-lane movers, passing oncoming,
+crossers, stopped cars at the edge) has more real onsets of the same shape, and 1-3 tick
+triggers are more common in real events (52) than in false ones (19), mostly TruckersMP
+near-head-on misses on the TTB path (`f173fc47`, sev 5). The certain/latched/crash split
+was the best ratio of the rules tried.
+
+**Release hold.** The 0.3 s state hold in item 7 is set on the change *into* BRAKE, so it
+is a minimum brake time counted from onset, not a hold after the demand falls. An
+engagement that lasts past 0.3 s lets go the tick it disengages; one that ends sooner was
+stretched to 0.3 s while the published target fell at `aeb_target_rate_ms3` (8 m/s^3),
+which kept the brake at about 80 % of capacity through the hold (median over the labelled
+corpus): a one-tick trigger braked like a 0.3 s stomp. `aeb_release_hold_ratio` makes the
+brake hold after a disengage last that many times the engagement's own length, at least
+`aeb_release_hold_min_s`, never past the state hold (`release_hold_end`); it ships at 0, so
+a trigger lets go the tick it disengages. `None` restores the fixed hold. An engagement of
+unknown length (a warm clip start) keeps the full hold, and engagement, the target and warn
+are untouched: only `AEB_brake` and the state end sooner. Long events release exactly as
+before (`tests/aeb/test_release_hold.py`).
+
+**What they cost.** Measured on the 549 labelled local clips that brake, replaying each
+variant through `AEBThread` and driving its published outputs through `AEBDecelController`
+and the stop sim's plant (probe in `tools/aeb_corpus_run/two_stage_probe/`, local), against
+both off. "Softened" is a false-brake clip AEB takes 0.5 km/h less off; "braked less" is a
+positive that sheds 2 km/h less by the end of its window. The replay is open loop (it
+rides the recorded trajectory), so it cannot show the closed loop braking harder later;
+for a demand past capacity (the TTB slam) there is nothing to recover.
+
+| | false-brake clips softened (of 53) | median speed a false brake takes | positives braked less (of 476) |
+|---|---|---|---|
+| neither | | 10.4 km/h | |
+| release only | 19 (sev sum 29) | 7.1 km/h | 47 (sev sum 121) |
+| soft stage only | 33 (63) | 7.8 km/h | 167 (486) |
+| both (shipped) | 37 (68) | 5.2 km/h | 192 (547; 13 of them sev 5) |
+
+Positives braked less lose p90 4.6 km/h, at most 17.8 km/h, by the end of their window.
+The release alone was also measured at ratio 0.5 and 1.0 and with a 0.067 s floor: every
+setting sat on the same line, about 2.5 positives braked less per false brake softened, and
+ego speed did not separate them (both spread evenly over 0-100 km/h). Of the release's 78
+real episodes cut, 14 re-engage within 1.5 s, where the early release leaves a gap in the
+brake. On the contributed store (18,738 clips, aggregate counts only) the release alone
+softens 139 of 396 labelled false-brake clips that brake and brakes 249 of 1,991 positives
+less; both together soften 275 (median speed a false brake takes 9.9 -> 6.0 km/h, 110 now
+peak under 35 % of capacity against 64) and brake 731 positives less (717 lose 0.5 m).
+
 ### Warn classes: clear threats and crossers
 
 Lukas, 2026-10-06: a driver who is not paying attention should get at least a second

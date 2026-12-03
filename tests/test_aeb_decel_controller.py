@@ -336,3 +336,25 @@ def test_the_pre_fill_ends_on_its_own_clock():
         now += DT
     assert pedals[0][1] == 1.0
     assert all(p < 1.0 for t, p in pedals if t >= _AEB_PREFILL_MAX_S + DT)
+
+
+def test_a_soft_first_stage_leaves_the_pre_fill_for_the_full_stage():
+    """AEB's two-stage entry publishes 30 % first: the full stage still opens at full pedal."""
+    ctrl = AEBDecelController()
+    ctrl.update_active(True)
+    soft = AEB_CAL.aeb_soft_stage_frac * MAX_BRAKE
+    full = AEB_CAL.aeb_engage_frac * MAX_BRAKE
+    pedals = []
+    now = 0.0
+    while now < 0.5:
+        cmd = soft if now < AEB_CAL.aeb_soft_stage_s else full
+        pedals.append((now, ctrl.step(
+            target_decel_ms2=cmd, floor_decel_ms2=cmd, demand_decel_ms2=cmd,
+            measured_decel_ms2=0.0, max_brake_ms2=MAX_BRAKE,
+            ff_pedal_fn=pedal_from_decel, decel_from_pedal_fn=decel_from_pedal,
+            has_trailer=False, now=now, dt=DT,
+        )))
+        now += DT
+    assert all(p < 1.0 for t, p in pedals if t < AEB_CAL.aeb_soft_stage_s - 1e-9)
+    assert any(p == 1.0 for t, p in pedals if AEB_CAL.aeb_soft_stage_s <= t < _AEB_PREFILL_MAX_S)
+    assert all(p < 1.0 for t, p in pedals if t >= _AEB_PREFILL_MAX_S + DT), "same clock as before"

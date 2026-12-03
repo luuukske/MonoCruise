@@ -824,6 +824,17 @@ def _build_vehicle_collision_data(
             v_yaw_rad, abs_v_speed, veh_fwd_x, veh_fwd_z, v_curvature)
 
 
+def release_hold_end(now: float, engaged_since: float | None, cal) -> float:
+    """When the brake hold after a disengage at ``now`` ends; inf keeps the fixed state hold.
+
+    An engagement of unknown length (a warm clip start) keeps the full hold (README release hold).
+    """
+    if cal.aeb_release_hold_ratio is None or engaged_since is None:
+        return _INF
+    span = max(0.0, now - engaged_since)
+    return now + max(cal.aeb_release_hold_min_s, cal.aeb_release_hold_ratio * span)
+
+
 def _hmi_sound_step(warn: bool, brake: bool, prev: bool) -> tuple[str, bool]:
     """Gate AEB sound to two consecutive cue ticks; soft-stop on any end."""
     # Brake is part of the cue: a latched engagement keeps braking after the
@@ -863,6 +874,12 @@ class AEBThread(BaseThread):
         self.data = AEBData()
         self._prev_state: AEBState = AEBState.STANDBY
         self._state_hold_until: float = 0.0
+        # Engagement length sets how long the brake hold outlives it (README release hold).
+        self._was_engaged: bool = False
+        self._engaged_since: float | None = None
+        self._brake_release_until: float = _INF
+        # Two-stage entry: the brake is capped soft until this time (README two-stage entry).
+        self._soft_until: float = -_INF
         # Sustained AEB_brake span tracking, for the intervention popup.
         self._brake_span_start_mono: float | None = None
         self._brake_popup_fired: bool = False
@@ -2396,6 +2413,12 @@ class AEBThread(BaseThread):
             if qualified:
                 if instant_engage or self._engage_confirm.confirmed(now_mono):
                     self._engaged = True
+                    # Certain in-lane geometry, a latched or a crashed target brakes in full at once.
+                    sure = (certain_engage
+                            or any(vid in self._latched_threat_ids for vid in colliding_ids)
+                            or any(getattr(active_veh.get(vid), "crash_confirmed", False)
+                                   for vid in colliding_ids))
+                    self._soft_until = now_mono + (0.0 if sure else cal.aeb_soft_stage_s)
                     # Latch the build-up reserve on the rate the binding
                     # constraint actually closes at (README section 7).
                     pad_rate = (best_required_pad_rate if best_required_vid is not None
@@ -2425,6 +2448,10 @@ class AEBThread(BaseThread):
                 self._latched_scope_ok_mono.setdefault(vid, now_mono)
                 self._latched_hit_mono[vid] = now_mono
 
+        # The soft stage clips the published target, FF floor and demand alike (the pedal controller
+        # brakes in full on any of them); the internal target runs on unclipped (README two-stage entry).
+        soft_stage = self._engaged and now_mono < self._soft_until
+        soft_cap = cal.aeb_soft_stage_frac * capability_decel
         if self._engaged:
             if brake_ttb_active:
                 target_raw = effective_max_decel
@@ -2461,6 +2488,7 @@ class AEBThread(BaseThread):
             if abs(target_published - self._published_target_ms2) > 1e-6:
                 self._last_target_change_mono = now_mono
         self._published_target_ms2 = target_published
+        target_out = min(target_published, soft_cap) if soft_stage else target_published
 
         if run_collision and effective_max_decel > 0.1 and aeb_outputs_ok:
             if brake_ttb_active:
@@ -2471,6 +2499,8 @@ class AEBThread(BaseThread):
                 aeb_ff_decel = 0.0
         else:
             aeb_ff_decel = 0.0
+        if soft_stage:
+            aeb_ff_decel = min(aeb_ff_decel, soft_cap)
 
         warn_by_decel = (
             run_collision
@@ -2576,7 +2606,7 @@ class AEBThread(BaseThread):
         if warn_suppressed:
             aeb_warn = False
 
-        aeb_brake = bool(self._engaged and target_published > 0.0)
+        aeb_brake = bool(self._engaged and target_out > 0.0)
 
         if aeb_brake:
             new_state = AEBState.BRAKE
@@ -2585,7 +2615,18 @@ class AEBThread(BaseThread):
         else:
             new_state = AEBState.STANDBY
 
-        if self._prev_state.value > new_state.value and now_mono < self._state_hold_until:
+        if self._engaged and not self._was_engaged:
+            self._engaged_since = now_mono
+            self._brake_release_until = _INF
+        elif self._was_engaged and not self._engaged:
+            self._brake_release_until = release_hold_end(now_mono, self._engaged_since, cal)
+            self._engaged_since = None
+        self._was_engaged = self._engaged
+        brake_released = (self._prev_state == AEBState.BRAKE
+                          and now_mono >= self._brake_release_until)
+
+        if (self._prev_state.value > new_state.value and now_mono < self._state_hold_until
+                and not brake_released):
             new_state = self._prev_state
             if new_state == AEBState.BRAKE:
                 aeb_brake = True
@@ -2686,9 +2727,10 @@ class AEBThread(BaseThread):
             self.data.AEB_cue = now_mono < self._hmi_cue_until
             self.data.time_to_brake = time_to_brake
             self.data.em_stop_requested = aeb_brake
-            self.data.AEB_target_decel_ms2 = target_published
+            self.data.AEB_target_decel_ms2 = target_out
             self.data.AEB_ff_decel_ms2 = aeb_ff_decel
-            self.data.AEB_required_decel_ms2 = effective_required
+            self.data.AEB_required_decel_ms2 = (
+                min(effective_required, soft_cap) if soft_stage else effective_required)
             self.data.AEB_effective_max_decel_ms2 = effective_max_decel
             self.data.AEB_realized_decel_ms2 = realized_decel
             self.data.snapshot = snap
@@ -2697,7 +2739,7 @@ class AEBThread(BaseThread):
         self._capture_aeb_tick(
             now_mono, radar_t_mono, aeb_active, snap,
             _max_brake_live, effective_required, effective_max_decel,
-            target_published, aeb_ff_decel, aeb_warn, aeb_brake, new_state,
+            target_out, aeb_ff_decel, aeb_warn, aeb_brake, new_state,
             tmp_traffic_session,
         )
 
@@ -2740,7 +2782,7 @@ class AEBThread(BaseThread):
                 certain_engage=certain_engage,
                 geom_threat_latched=geom_threat_latched,
                 target_raw=target_raw,
-                target_published=target_published,
+                target_published=target_out,
                 colliding_ids=colliding_ids,
                 response_s=load_response_s,
                 clearance=best_clearance,
@@ -2988,6 +3030,10 @@ class AEBThread(BaseThread):
         self._prev_ego_speed_capture_ms = None
         self._brake_span_start_mono = None
         self._brake_popup_fired = False
+        self._was_engaged = False
+        self._engaged_since = None
+        self._brake_release_until = _INF
+        self._soft_until = -_INF
         self._curvature_blender.prune(set())
         self._trailer_to_tractor.clear()
         self._lane_join.clear()

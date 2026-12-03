@@ -290,6 +290,14 @@ class AEBCalibration:
     aeb_disarm_frac: float = 0.45
     # Geometry latch while colliding unbraked ttc inside window (anti-pumping; README).
     disarm_hold_ttc_s: float = 3.0
+    # The brake hold after a disengage lasts this times the engagement's length (at least the floor),
+    # never past the 0.3 s state hold; None keeps the fixed hold (README release hold).
+    aeb_release_hold_ratio: float | None = 0.0
+    aeb_release_hold_min_s: float = 0.0
+    # Two-stage entry: an engagement not on certain in-lane geometry, a latched or a crashed target
+    # brakes at this share of capability for its first aeb_soft_stage_s; 0 s is off (README).
+    aeb_soft_stage_s: float = 0.1
+    aeb_soft_stage_frac: float = 0.3
     # Engagement ends after this long at standstill: braking cannot change a stopped ego's fate.
     aeb_standstill_release_kmh: float = 0.5
     aeb_standstill_release_s: float = 0.5

@@ -77,6 +77,8 @@ def _make_headless(cal: AEBCalibration) -> AEBThread:
 
 def _apply_warm_state(t: AEBThread, ws) -> None:
     t._engaged = bool(ws.engaged)
+    # Its length is unknown, so a warm engagement keeps the full release hold.
+    t._was_engaged = t._engaged
     t._latched_threat_ids = {int(i) for i in ws.latched_threat_ids}
     t._latched_scope_ok_mono = {
         int(k): float(v)

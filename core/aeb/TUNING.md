@@ -41,6 +41,10 @@ instance to `build_pipeline(cal)` or `evaluate_frame(frame, cal)`.
 | `clearance_far_samples` | 8 | Sparse tail out to `clearance_horizon_s`. The cheap lever if a tick ever crowds the loop budget: 0 costs only the demand on distant slow closers, all of it under ~1.2 m/s2 |
 | `clearance_refine_steps` | 4 | Golden-section steps inside the argmax bracket. 0 leaves grid error on a lead whose demand peaks at a short `t*` |
 | `clearance_clear_margin_s` | 0.30 s | Hold the last conflict position this long past the frame a crosser vacates it, so ego does not arrive on its tail. Only applies when occupancy ends inside the window, so a co-directional lead never sees it (pinned by `test_the_clear_margin_never_fires_for_a_co_directional_lead`) |
+| `aeb_release_hold_ratio` | 0.0 | Brake hold after a disengage as a multiple of the engagement's length, capped by the 0.3 s state hold; `None` restores the fixed hold that stretched a one-tick trigger to ~0.3 s near-full braking. 0, 0.5 and 1.0 all sat on one trade line, about 2.5 real clips braked less per false brake softened; 0 by Lukas's request (README "Two-stage entry and release hold") |
+| `aeb_release_hold_min_s` | 0.0 s | Floor on that hold, for chatter on 1-2 tick dropouts; 0.067 s sat between 0 and 0.5 on the same line |
+| `aeb_soft_stage_s` | 0.1 s | Soft first stage of an engagement that is not certain in-lane, latched or crashed; 0 is off. The ceiling: 0.2 s collides at p90 build-up on the stop sim, 0.3 s at median (`tests/aeb/test_two_stage_entry.py`) |
+| `aeb_soft_stage_frac` | 0.3 | Share of `capability_decel` the soft stage brakes at (Lukas asked for ~30 %) |
 | `disarm_hold_ttc_s` | 3.0 s | Geometry latch window while engaged: hold the event while any colliding target's unbraked ttc is inside it (anti-pumping; was `warn_ttb`) |
 | `aeb_standstill_release_kmh` | 0.5 km/h | Ego speed under which an engagement counts as at standstill (README, standstill release) |
 | `aeb_standstill_release_s` | 0.5 s | Standstill dwell after which the engagement ends and the latched set is cleared; a stop shorter than this changes nothing |
