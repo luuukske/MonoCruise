@@ -644,6 +644,24 @@ Convergence of a routine command is plant-limited, not filter-limited: solo reac
 of target at 0.5 s and ~96% at 0.8 s. An emergency command pre-fills instead (above). The
 distance the build-up costs is paid for by `stop_buffer_response_s` in AEB, not here.
 
+## FF assist (`aeb_ff_assist.py`)
+
+Before AEB engages, `AEB_ff_decel_ms2` is a demand AEB's own filters have confirmed and that
+needs at least a fifth of the truck (`core/aeb/README.md` section 9, pedal authority). The assist
+turns it into a brake pedal on the inverse brake curve and lifts the driver's brake toward it.
+
+- **Authority follows the driver's own press**, read after the brake curve
+  (`brakeval ** brake_exponent_variable`): none at `ff_assist_ramp_lo` (0.03), all of the demand
+  from `ff_assist_full_pedal` (0.4), linear between. The lift is that weight times the shortfall
+  `ff_pedal - b`, so it never lowers the brake and never passes the demand. A light press gets a
+  light nudge, a firm one the braking the threat needs. The old ramp weighed the raw axis to
+  full at 0.12: with a 1.6 brake curve that was 3 % of real pedal, and a 6 to 10 % press was
+  lifted to 0.5 to 1.0 pedal (2026-12-09, drivers called it unnaturally hard).
+- **It rises at `ff_assist_rise_per_s`** (2.0 pedal/s, about 0.45 s to a full lift) and lets go
+  at once when the demand, the driver's press or the lift's room goes.
+- Full gas (0.8) defeats it, as every AEB pedal path. It stays on the brake-intensity invert and
+  the unscaled tracker (Brake intensity, below); engaged AEB braking is `AEBDecelController`'s.
+
 ## Hold controller (`hold_controller.py`)
 
 Single authority for hill rollback prevention. FSM: ROLLING / STOPPING / HOLDING / LAUNCHING.

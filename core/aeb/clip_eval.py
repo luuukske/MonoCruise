@@ -44,6 +44,7 @@ class EvalTick:
     clearance_clears_ids: set = field(default_factory=set)
     geom_engage: bool = False
     engage_eligible_ids: set = field(default_factory=set)
+    ff_decel_ms2: float = 0.0
     # The whole AEBSnapshot, kept only on request (review tool's current-code view).
     snapshot: object = None
 
@@ -228,6 +229,7 @@ def run_headless(clip: Clip, cal: AEBCalibration = _CAL_DEFAULT,
             clearance_clears_ids=set(snap_out.clearance_clears_ids),
             geom_engage=bool(snap_out.geom_engage),
             engage_eligible_ids=set(snap_out.engage_eligible_ids),
+            ff_decel_ms2=float(d.AEB_ff_decel_ms2),
             snapshot=snap_out if keep_snapshots else None,
         ))
     return out

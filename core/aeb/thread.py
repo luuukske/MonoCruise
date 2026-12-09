@@ -2432,7 +2432,7 @@ class AEBThread(BaseThread):
                                              if 0.0 <= pad_rate < _INF else None)
 
         # The entry test with the demand bar taken out: filtering alone would let AEB
-        # brake here. Never gates a brake; corpus scoring reads it (README).
+        # brake here. Gates the FF assist only, never engagement; corpus scoring reads it (README).
         geom_qualified = run_collision and aeb_speed_ok and bool(engage_eligible_ids)
         self._geom_confirm.window_s = confirm_window_s
         self._geom_confirm.observe(now_mono, geom_qualified)
@@ -2490,15 +2490,22 @@ class AEBThread(BaseThread):
         self._published_target_ms2 = target_published
         target_out = min(target_published, soft_cap) if soft_stage else target_published
 
+        aeb_ff_decel = 0.0
         if run_collision and effective_max_decel > 0.1 and aeb_outputs_ok:
-            if brake_ttb_active:
-                aeb_ff_decel = effective_max_decel
-            elif threat_present:
-                aeb_ff_decel = min(effective_required, effective_max_decel)
-            else:
-                aeb_ff_decel = 0.0
-        else:
-            aeb_ff_decel = 0.0
+            if self._engaged:
+                if brake_ttb_active:
+                    aeb_ff_decel = effective_max_decel
+                elif threat_present:
+                    aeb_ff_decel = min(effective_required, effective_max_decel)
+            elif geom_engage:
+                # Not engaged: only what engagement's own filters confirm, and only a
+                # demand worth assisting (README pedal authority).
+                if brake_ttb_engage_active:
+                    aeb_ff_decel = effective_max_decel
+                elif (required_decel_engage > 0.0
+                        and effective_required_engage
+                        >= cal.aeb_ff_min_frac * effective_max_decel):
+                    aeb_ff_decel = min(effective_required_engage, effective_max_decel)
         if soft_stage:
             aeb_ff_decel = min(aeb_ff_decel, soft_cap)
 

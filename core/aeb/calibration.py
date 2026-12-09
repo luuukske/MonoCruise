@@ -125,9 +125,14 @@ class AEBCalibration:
     # Implied road curvature (bend / range) both corner-entry stages need (README).
     corner_entry_min_implied_kappa: float = 0.005
 
-    user_brake_latch: float = 0.12
-    # FF assist ramps in from here to user_brake_latch (README pedal authority).
+    # FF assist authority follows the driver's own pedal after the brake curve: none below
+    # ff_assist_ramp_lo, all of AEB's demand from ff_assist_full_pedal (README pedal authority).
     ff_assist_ramp_lo: float = 0.03
+    ff_assist_full_pedal: float = 0.40
+    # Pedal per second the assist may rise by; letting go is immediate.
+    ff_assist_rise_per_s: float = 2.0
+    # Before engagement FF assist needs this share of effective_max (README pedal authority).
+    aeb_ff_min_frac: float = 0.20
 
     # TurnCompletionFilter: a crosser turning at least this hard toward anti-parallel is
     # dropped when its turn-then-hold path stays this far outside the hit corridor (README).

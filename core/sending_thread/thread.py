@@ -44,6 +44,7 @@ from .aeb_capacity import (
 )
 from core.traction.reader import TractionReader, is_wet, wet_grip_factor
 
+from .aeb_ff_assist import FfAssist
 from .debug_csv import BrakeDebugLog, DebugCsvSink, GasLearnDebugLog
 from .recent_brake import RecentBrakeOutputs
 from .hold_controller import (
@@ -425,6 +426,7 @@ class SendingThread(BaseThread):
         self._brake_intensity = BrakeIntensityCache(background=True)
         self._low_i_aeb_warn = LowBrakeIntensityAebWarning()
         self._aeb_controller = AEBDecelController()
+        self._ff_assist = FfAssist()
         self._key_listener = None
         self._spd_smooth: float | None = None
         # Second, faster differentiator scoped to the AEB loop. Kept separate so
@@ -1568,17 +1570,18 @@ class SendingThread(BaseThread):
         if cushion > 0.0:
             b = max(b, cushion)
 
-        # AEB additive FF pedal: sub-engagement assist, ramped in over the
-        # driver's braking intent so a light dab cannot slam the pedal.
-        _ramp_lo = _AEB_CAL.ff_assist_ramp_lo
-        _ramp_span = max(_AEB_CAL.user_brake_latch - _ramp_lo, 1e-6)
-        assist_w = min(max((brakeval - _ramp_lo) / _ramp_span, 0.0), 1.0)
-        if AEB_ff_decel > 0.0 and gasval < 0.8 and assist_w > 0.0:
+        # AEB FF assist: authority grows with the driver's own braking, full from a firm press.
+        try:
+            driver_pedal = max(float(brakeval), 0.0) ** float(brake_exp)
+        except Exception:
+            driver_pedal = max(float(brakeval), 0.0)
+        aeb_ff_pedal = 0.0
+        if AEB_ff_decel > 0.0:
             aeb_ff_pedal = self._accel_mapper._brake_pedal_from_decel(
                 AEB_ff_decel,
                 max(self._capacity_tracker.max_brake_ms2, 0.1),
             )
-            b = max(b, b + (aeb_ff_pedal - b) * assist_w)
+        b = self._ff_assist.step(b, aeb_ff_pedal, driver_pedal, gasval, dt_aeb)
 
         # AEB active: closed-loop decel controller writes the brake pedal. The
         # merge stays a max so a driver out-braking AEB always wins.

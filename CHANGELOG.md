@@ -11,6 +11,7 @@ The `[Unreleased]` block accumulates changes between releases. `tools/release.py
 renames it to the released version and starts a fresh `[Unreleased]` above it.
 
 ## [Unreleased]
+**USE V1.2 EARLY PREVIEWS WITH CARE!**
 
 ### Added
 - **ACC slows down for bends.** With map data, ACC spreads braking over the approach, holds a steady speed through the bend for your selected profile and speeds back up on the straights between bends. Short bends are taken at the speed you would drive them cutting the corner.
@@ -21,6 +22,7 @@ renames it to the released version and starts a fresh `[Unreleased]` above it.
 ### Fixed
 
 #### Automatic Emergency Braking (AEB)
+- **Brake assist too strong when you brake yourself**: braking lightly toward slowing traffic or into a roundabout could make AEB press the brake much harder than you did. It now only helps for a threat it is sure of, adds a little to a light press and builds up smoothly, and gives the full braking needed once you are braking firmly.
 - **Short hard stabs of the brake for nothing**: a false trigger of a split second still braked hard for about a third of a second. Unless the threat is dead ahead in your lane, AEB now starts with a light brake for a tenth of a second before braking fully, and lets go as soon as the threat is gone.
 - **Braking for vehicles a lane or more beside you**: AEB could brake for a vehicle driving in another lane, one ending its lane change in the next lane, or an oncoming car passing in its own lane, also on bends, because it trusted their wobbly measured path too much. It now trusts that guess for a shorter time and judges an oncoming car a lane over by where it is on the road, so a cut-in from further over is braked for a moment later.
 - **No braking for a car braking ahead on a bend**: AEB could hold off for a car braking in your lane round a bend because its line of sight pointed off the road. With map data it now trusts the map that the car is in your lane.
