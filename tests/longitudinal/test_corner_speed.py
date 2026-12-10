@@ -125,6 +125,14 @@ def test_a_turn_the_driver_may_not_take_never_brakes():
     assert corner_demand(junction(right, left, branch_s=61), 25) < -0.5
 
 
+def test_a_branch_reaching_past_the_route_never_brakes_beyond_its_end():
+    # The route stops at 200 m, a branch from a tip runs to 250 m: past the route only it was measured.
+    straight = tuple((float(s), 0.0) for s in range(201))
+    branch = turn_off(straight[:151], 40)
+    assert corner_demand(junction(branch), 25) < -0.5
+    assert corner_demand(junction(straight, branch, branch_s=150), 25) == math.inf
+
+
 def _moving_bend():
     """Rebuild the route foot on fixed, unevenly spaced chords as the truck advances."""
     stations, vertices = [], []

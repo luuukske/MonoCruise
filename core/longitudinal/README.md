@@ -288,7 +288,11 @@ junction with branches).
 `alternatives` (branches at a tip, lanes ego could equally be on). At each station
 the gentlest of them sets the limit, so ACC never slows for a turn the driver may
 not take, and a junction or a sibling lane never switches the planner off. Once ego
-is on a turning lane on its own, that lane's limit applies.
+is on a turning lane on its own, that lane's limit applies. Branch stations count
+only up to ego's route's last station: ego's route reaches 200 m, a branch 200 m
+from its tip (up to 250 m), and past the route's end only the branches voted, so
+every junction whose side roads all bend there braked for a bend straight on
+never had (2026-12-09).
 
 **Limits and plan.** Each profile sets the lateral accel it drives bends at
 (`corner_lat_ms2`: Efficiency 4.6, Normal 5.5, Sport 6.3 m/s^2, on the cut line) and its planned

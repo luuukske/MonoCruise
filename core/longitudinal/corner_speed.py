@@ -211,11 +211,15 @@ class CornerPlanner:
             self._kappa.clear()
         self._foot, self._foot_origin = foot, origin
         fresh, complete = _station_curvature(route.pts, origin)
+        # Branches reach up to 50 m past ego's route; there only they would vote, and the tightest won.
+        horizon = max(fresh) if fresh else math.inf
         for pts in route.alternatives:
             if not _finite(pts):
                 continue
             shared = _shared_until(route.pts, pts) - (_CUT_STATIONS + _ARM_STATIONS + 1) * _STATION_M
             for k, kappa in _station_curvature(pts, origin, shared)[0].items():
+                if k > horizon:
+                    continue
                 old = fresh.get(k)
                 fresh[k] = kappa if old is None else min(old, kappa)
         if not fresh:
