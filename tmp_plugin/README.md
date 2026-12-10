@@ -49,6 +49,9 @@ included: placement (double position, float quaternion), `GetLinearVelocity`,
 `GetAngularVelocity`, age of the player's last network sample in ms (`-1` none
 seen), samples since stream-in, distance, kind (tractor, trailer, local tractor,
 local trailer), flags and a per-write rig index pairing a trailer with its tractor.
+Flags: placement 1, linear velocity 2, angular velocity 4, sampled 8, and since 1.0.6
+the four collision bits below (16 to 128, always 0 on older builds, so the layout and
+its version did not change).
 
 Sample arrival comes from `Player().OnUpdate`, which only stores a timestamp per
 opaque handle; the handle is never published. The heartbeat field reads 0 while
@@ -59,6 +62,68 @@ after its copy has one consistent write. No ids, names or per-player latency.
 null inside it: 1.0.2 crashed the game at the main menu on its first frame
 (2026-10-11). Player queries run only while connected. Faults are handled by the
 guard described under "Fault handling" below.
+
+## Collision flag (1.0.6)
+
+`Player::CanCollideWith`, the SDK's only per-player collision query. Its whole
+documentation is "Whether the collisions between the given player's and local
+player's vehicles are enabled"; the C table takes `(self, player)` and the docs
+never say which one `self` is, nor when the answer is valid. So each remote rig
+gets both call orders, and each order a "known" bit (the call answered) and an
+answer bit:
+
+| bit | meaning |
+|---|---|
+| 16 | `local.CanCollideWith(remote)` answered (the documented form) |
+| 32 | ... and said true |
+| 64 | `remote.CanCollideWith(local)` answered |
+| 128 | ... and said true |
+
+Tractor and trailer slots of one rig carry the same bits; the local rig carries
+none. Handles are taken fresh from `GetAllPlayers` and `GetLocalPlayer` on every
+publish, as the SDK docs ask; the 2026-10-06 build kept the stream-in handles.
+`core/radar/tmp_sdk.py` reads them as `SdkBody.can_collide` and `can_collide_rev`
+(True, False, or None for unanswered), clips keep them in the matched SDK frame,
+`tools/tmp_sdk_probe.py live` shows them and `tools/tmp_collide_analyze.py` reads a
+`record` file. The ready line in the TruckersMP log now names the client version, so
+a reading can be tied to the build that made it.
+
+Why both orders and why only measured: on 2026-10-06 (client 0.7.7.11, through the
+ETS2LA-based build) the flag read "cannot collide" for a truck closing head-on from
+34 to 8 m outside any zone, "can collide" for ghosts overlapping ego inside zones,
+and flipped only for a truck practically touching ego (`core/radar/README.md` §18).
+That may have been a TruckersMP bug. If it now reads right, it can tell a ghost
+before ego reaches a zone, or a player who just spawned without collisions; until a
+drive shows that, nothing in MonoCruise acts on it
+(`tests/test_tmp_collide_flag.py` keeps every controller off it).
+
+### Measured (2026-12-10, 1.0.6, one 6 min ETS2 drive, 31 TMP trucks)
+
+Two zone entries, three exits, 27,490 truck samples, `tools/tmp_collide_analyze.py`
+with distances from the SDK poses.
+
+- **True reads as "ghosted", the opposite of the docs.** In a zone, trucks within
+  5 m read true 99.5% of the time (386 samples). Outside zones none of 76 samples
+  within 15 m did, and none of 519 samples of trucks closing on ego within 40 m
+  (passing and oncoming traffic down to 4 m). The 2026-10-06 readings fit the same
+  picture: the head-on truck that read "cannot" was a solid truck read right.
+- **Both call orders always answered and always agreed**, so the reverse order adds
+  nothing.
+- **Only near ego.** In a zone: true 66% at 5-10 m, 28% at 10-15 m, 0.1% at 20-30 m,
+  never beyond. A truck turns true at about 11 to 17 m and false again past about 15
+  to 22 m. Some trucks within 10 m in a zone read false for up to 3 s. So it is no
+  early signal at range: past about 20 m every truck reads false.
+- **After a zone exit** parked trucks stayed true until about 22.5 m away (both exits,
+  about 1 s), then turned false: TruckersMP's ghost hold after an exit looks radius
+  based, wider than `ExitGhostHold`'s body overlap (`core/radar/README.md` §18).
+- **Before a zone entry** nothing reads true. A test the same night (clips `31b23d6b`,
+  `1c10b9c2`) drove into two zones toward trucks inside them: both read false until
+  ego itself entered (true 0.07 s before and 0.6 s after `tmp_ncz`), and AEB braked
+  for both from outside. So it gives no warning of a zone ahead.
+- **Spawns:** a truck that streamed in 11 m away inside the zone read false for 0.2 s,
+  then true. No player spawned outside a zone, so spawn protection is untested.
+- `GetDistanceFromLocalPlayer` reads 0 for a player that just streamed in, until its
+  first update; the analyzer measures from the poses instead.
 
 ## Fault handling (1.0.4)
 
@@ -129,8 +194,10 @@ MonoCruise ships (`core/sdk_installer/own/`) and hands it function tables that f
 list of 4 billion entries over a bad pointer, a null list with a count, a version string
 at an unreadable address), return failure, fire callbacks with null, short and unreadable
 payloads, from another thread, after `truckersmp_shutdown`, and after the client is gone
-(`FreeLibrary` without shutdown). Any call to a player identity, account, latency,
-collision or `GetLastPing` function ends the run. A scenario passes when the process
+(`FreeLibrary` without shutdown). Any call to a player identity, account, latency
+or `GetLastPing` function ends the run. `CanCollideWith` is answered (1.0.6): only
+for a local and remote pair, and the two call orders answer differently so a swapped
+pair of bits shows (`collision_flags`). A scenario passes when the process
 survives, the plugin makes no SDK call after its first fault, and the shared memory ends
 zeroed. `tests/test_tmp_plugin_faults.py` builds the host with MSVC and runs every
 scenario in its own process.
@@ -149,7 +216,8 @@ Exit 0 is a pass; 91 a forbidden call, 92 a `RemoveListener` after the client wa
 93 a log after the client was gone, 94 a mapping name the host does not know, 95 any other
 client call after the client was gone, 98 a hang, 99 a fault that escaped the plugin. The
 test is marked `needs_msvc` and CI deselects it (CI is Linux). Run against 1.0.3, 45 of
-the 56 scenarios fail, so the harness does have teeth.
+the 56 scenarios fail, so the harness does have teeth. 1.0.5, which never asks,
+fails `collision_flags` and both `CanCollideWith` fault scenarios (62 in all).
 
 ## Rules
 
@@ -180,7 +248,10 @@ The build is reproducible (`/Brepro`, static CRT, only `KERNEL32.dll` imported),
 so the same source and toolchain give the same bytes. 1.0.5 was built without
 CMake, by `cl` / `rc` / `link` with the flags above and CMake's Release defaults;
 the code section matched a CMake build of 1.0.4 byte for byte but the file did not,
-so a CMake rebuild of 1.0.5 needs the SHA updated.
+so a CMake rebuild of 1.0.5 needs the SHA updated. 1.0.6 was built the same way
+(`rc`, then `cl /c /O2 /Ob2 /DNDEBUG /MT /EHsc /std:c++17 /W4 /permissive- /utf-8
+/Brepro` with the CMake definitions and `/D_WINDLL`, then `link /DLL /Brepro
+/INCREMENTAL:NO`).
 
 To ship a new build:
 
@@ -211,7 +282,7 @@ with.
 | Truck to trailer link | `Vehicle::GetTrailer`, `Player::GetTrailer` | **Wired (2026-10-24)**: the slot `rig` index is the first choice in `core/acc/trailer_lock.py`, used by ACC, AEB's trailer swap and the whole-rig holds | Second and later trailers are not written; ETS2LA nests them on the first |
 | Exact body | `GetBoundingBox` + `GetPlacement` | Body size and centre offset; the TMP trailer pivot shift (`Trailer.correct_position`) | Box includes mirrors? |
 | Network sample arrival | `Player().OnUpdate` (timestamp only) | Tells a fresh network sample from client interpolation: lag freeze, pose jumps | Measured 2026-10-11 (below): ~4.5 Hz |
-| Per-player ghost flag | `Player::CanCollideWith` | Per-player suppression beyond the exit hold | Read "cannot" for real trucks on 2026-10-06; re-measure with poses side by side |
+| Per-player ghost flag | `Player::CanCollideWith` | Ghosts before ego reaches a zone, players who spawned without collisions, per-player suppression beyond the exit hold | Read "cannot" for real trucks on 2026-10-06. Recorded both ways round since 1.0.6 ("Collision flag"); re-measure with `tools/tmp_collide_analyze.py` |
 | Own link quality | `Network().GetLastPing` | Ego-side lag for TMP confidence | Correlation with remote lag |
 | Track birth and death | `OnStreamIn` / `OnStreamOut`, `Vehicle().OnSpawned` / `OnDespawned` | Cold starts and id reuse without guessing | None |
 

@@ -39,7 +39,7 @@ EXIT_ARM_INSET_M: float = 0.2
 @dataclass(frozen=True)
 class TmpState:
     """One read of the plugin state; ``fresh`` means the writer is still ticking.
-    The player counts are diagnostics: TruckersMP's per-player collision flag is not usable."""
+    The player counts are diagnostics: TruckersMP's per-player collision flag is not used (§18)."""
 
     fresh: bool = False
     connected: bool = False
@@ -110,6 +110,16 @@ class TmpStateReader:
         except Exception:
             logger.debug("TruckersMP state read failed", exc_info=True)
             return TmpState()
+
+    def read_raw(self) -> bytes | None:
+        """The 16 bytes as written, for recorders; None when the file is not there or unreadable."""
+        if not self._open():
+            return None
+        try:
+            return bytes(self._buf[:_STATE_SIZE])
+        except Exception:
+            logger.debug("TruckersMP state raw read failed", exc_info=True)
+            return None
 
     def close(self) -> None:
         if self._buf is not None:

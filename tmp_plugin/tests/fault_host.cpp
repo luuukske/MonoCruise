@@ -5,6 +5,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -248,7 +249,7 @@ namespace
         return true;
     }
 
-    // Identity, staff, patron, latency and collision queries: the plugin must never reach any of them.
+    // Identity, staff, patron and latency queries: the plugin must never reach any of them.
 #define FORBID_PLAYER( fn, type ) \
     bool fn( TruckersMP_PluginContext*, TruckersMP_Player_Handle, type* ) { forbidden( #fn ); }
     FORBID_PLAYER( ph_GetPlayerID, int32_t )
@@ -267,7 +268,19 @@ namespace
     FORBID_PLAYER( ph_GetTrailer, TruckersMP_Trailer_Handle )
     FORBID_PLAYER( ph_GetDistanceToCamera, float )
 
-    bool ph_CanCollideWith( TruckersMP_PluginContext*, TruckersMP_Player_Handle, TruckersMP_Player_Handle, bool* ) { forbidden( "ph_CanCollideWith" ); }
+    // Asked through the local handle (1) a remote reads true on an even handle; the reverse order reads the opposite,
+    // so a swapped pair of bits shows. Only local-and-remote pairs may be asked.
+    bool ph_CanCollideWith( TruckersMP_PluginContext*, TruckersMP_Player_Handle self, TruckersMP_Player_Handle player, bool* out )
+    {
+        if ( injected( "PlayerHandle.CanCollideWith" ) )
+        {
+            return false;
+        }
+        CHECK( self.m_value != player.m_value && ( self.m_value == 1 || player.m_value == 1 ) );
+        const uint64_t remote = self.m_value == 1 ? player.m_value : self.m_value;
+        *out                  = ( remote % 2 == 0 ) == ( self.m_value == 1 );
+        return true;
+    }
 
     bool ph_GetVehicle( TruckersMP_PluginContext*, TruckersMP_Player_Handle self, TruckersMP_Vehicle_Handle* out )
     {
@@ -636,6 +649,31 @@ namespace
         return v;
     }
 
+    struct SlotRead
+    {
+        double x;
+        int kind, flags, rig;
+    };
+
+    std::vector< SlotRead > read_slots()
+    {
+        std::vector< SlotRead > out;
+        const VehiclesRead v = read_vehicles();
+        for ( int i = 0; i < v.count && i < 96; ++i )
+        {
+            const uint8_t* s = g_vehicles_view.bytes + 24 + i * 80;
+            SlotRead r{};
+            uint16_t rig = 0;
+            std::memcpy( &r.x, s, 8 );
+            std::memcpy( &rig, s + 78, 2 );
+            r.kind  = s[ 76 ];
+            r.flags = s[ 77 ];
+            r.rig   = rig;
+            out.push_back( r );
+        }
+        return out;
+    }
+
     struct Plugin
     {
         HMODULE dll                                                   = nullptr;
@@ -818,6 +856,58 @@ namespace
         g_plugin.shut();
     }
 
+    // Each remote rig carries both answers for its player (tractor placement x = 10 * (100 + player)), never the local rig.
+    void s_collision_flags()
+    {
+        CHECK( init_plugin() );
+        warm_up();
+        const std::vector< SlotRead > slots = read_slots();
+        std::map< int, int > rig_flags;
+        int remote_tractors = 0;
+        for ( const SlotRead& s : slots )
+        {
+            const int collision = s.flags & 0xF0;
+            if ( s.kind == 2 || s.kind == 3 )
+            {
+                CHECK( collision == 0 );
+                continue;
+            }
+            if ( s.kind == 0 )
+            {
+                const long long player = std::llround( s.x / 10.0 ) - 100;
+                const int expected     = 16 | 64 | ( player % 2 == 0 ? 32 : 128 );
+                CHECK( collision == expected );
+                rig_flags[ s.rig ] = collision;
+                ++remote_tractors;
+            }
+        }
+        for ( const SlotRead& s : slots )
+        {
+            if ( s.kind == 1 )
+            {
+                CHECK( rig_flags.count( s.rig ) == 1 && rig_flags[ s.rig ] == ( s.flags & 0xF0 ) );
+            }
+        }
+        CHECK( remote_tractors > 0 );
+        CHECK( g_hits[ "PlayerHandle.CanCollideWith" ] == 2 * remote_tractors );
+        g_plugin.shut();
+    }
+
+    void s_collision_unanswered()
+    {
+        g_acts[ "PlayerHandle.CanCollideWith" ] = Act::Fail;
+        CHECK( init_plugin() );
+        warm_up();
+        const std::vector< SlotRead > slots = read_slots();
+        CHECK( !slots.empty() );
+        for ( const SlotRead& s : slots )
+        {
+            CHECK( ( s.flags & 0xF0 ) == 0 );
+        }
+        CHECK( read_state().heartbeat != 0 );
+        g_plugin.shut();
+    }
+
     void s_list_junk_huge()
     {
         g_list_mode = 1;
@@ -994,6 +1084,7 @@ namespace
         "Players.GetAllPlayers",
         "PlayerHandle.GetVehicle",
         "PlayerHandle.GetDistanceFromLocalPlayer",
+        "PlayerHandle.CanCollideWith",
         "Vehicle.GetTrailer",
         "Vehicle.GetPlacement",
         "Vehicle.GetLinearVelocity",
@@ -1051,6 +1142,8 @@ namespace
             { "core_missing", s_core_missing },
             { "list_fails", s_list_fails },
             { "queries_fail", s_queries_fail },
+            { "collision_flags", s_collision_flags },
+            { "collision_unanswered", s_collision_unanswered },
             { "list_junk_huge", s_list_junk_huge },
             { "list_null_items", s_list_null_items },
             { "null_payloads", s_null_payloads },

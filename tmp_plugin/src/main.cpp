@@ -29,7 +29,8 @@ namespace
         uint16_t zone_events;  // +1 per OnNoCollisionZone event, wraps; clears the reader's teleport guard
     };
 
-    // Local\MonoCruiseTmpVehicles (experimental), decoded by tools/tmp_sdk_probe.py. Bump kVehiclesVersion on any change.
+    // Local\MonoCruiseTmpVehicles (experimental), decoded by core/radar/tmp_sdk.py. Bump kVehiclesVersion on any layout
+    // change; a new flag bit that older builds leave at 0 needs none.
     struct VehiclesHeader
     {
         uint32_t version;
@@ -87,6 +88,13 @@ namespace
     constexpr uint8_t kFlagLinear    = 2;
     constexpr uint8_t kFlagAngular   = 4;
     constexpr uint8_t kFlagSampled   = 8;
+
+    // Player::CanCollideWith, asked both ways round (README "Collision flag"); 0 on 1.0.5 and older.
+    // Known: the call answered. Collide: it answered true. Rev: asked through the remote player's handle.
+    constexpr uint8_t kFlagCollideKnown    = 16;
+    constexpr uint8_t kFlagCollide         = 32;
+    constexpr uint8_t kFlagCollideRevKnown = 64;
+    constexpr uint8_t kFlagCollideRev      = 128;
 
     // Arrival of each player's network samples, keyed by the opaque SDK handle. OnUpdate may run off the render thread.
     struct SampleArrival
@@ -539,8 +547,26 @@ namespace
         return base;
     }
 
+    // The documented form is local.CanCollideWith(remote); the reverse is recorded too, since the docs never name self.
+    uint8_t collision_flags( const TruckersMP::Player& local, const TruckersMP::Player& remote )
+    {
+        uint8_t flags = 0;
+        if ( const auto can = local.CanCollideWith( remote ) )
+        {
+            flags |= *can ? kFlagCollideKnown | kFlagCollide : kFlagCollideKnown;
+        }
+        if ( const auto can = remote.CanCollideWith( local ) )
+        {
+            flags |= *can ? kFlagCollideRevKnown | kFlagCollideRev : kFlagCollideRevKnown;
+        }
+        return flags;
+    }
+
     // One rig (tractor, then its trailer) per candidate, nearest first, while two slots and budget remain.
-    size_t fill_rigs( const std::vector< Candidate >& candidates, VehicleSlot* slots, int64_t now, const Budget& budget, bool& over )
+    size_t fill_rigs(
+        const std::vector< Candidate >& candidates, const TruckersMP::Player* local, VehicleSlot* slots, int64_t now,
+        const Budget& budget, bool& over
+    )
     {
         size_t count = 0;
         uint16_t rig = 0;
@@ -560,7 +586,11 @@ namespace
             {
                 continue;
             }
-            const VehicleSlot base = base_slot( c, rig, now );
+            VehicleSlot base = base_slot( c, rig, now );
+            if ( !c.local && local != nullptr )
+            {
+                base.flags |= collision_flags( *local, c.player );
+            }
 
             VehicleSlot slot = base;
             slot.kind        = c.local ? kKindLocalTractor : kKindTractor;
@@ -630,7 +660,8 @@ namespace
 
         static VehicleSlot slots[ kMaxSlots ];
         const Budget fill{ qpc_now(), g_qpc_freq * kFillBudgetUs / 1000000 };
-        const size_t count = fill_rigs( candidates, slots, now, fill, over );
+        const TruckersMP::Player* local_player = local && local->IsValid() ? &*local : nullptr;
+        const size_t count = fill_rigs( candidates, local_player, slots, now, fill, over );
 
         VehiclesHeader header = {};
         header.version        = kVehiclesVersion;
@@ -763,8 +794,8 @@ TMP_EXPORT bool TMP_API truckersmp_init( const TruckersMP_Host* host, TruckersMP
     TruckersMP::PluginInfo info;
     info.m_name        = "MonoCruise";
     info.m_author      = "LD-Tech";
-    info.m_version     = "1.0.5";
-    info.m_description = "No-collision zone state and nearby vehicle motion for MonoCruise. Reads no player identities.";
+    info.m_version     = "1.0.6";
+    info.m_description = "No-collision zone state, nearby vehicle motion and collision state for MonoCruise. Reads no player identities.";
 
     shutdown();
     g_dead       = false;
@@ -839,7 +870,9 @@ TMP_EXPORT bool TMP_API truckersmp_init( const TruckersMP_Host* host, TruckersMP
                 g_streamed = static_cast< int >( players->size() );
             }
         }
-        sdk_log( TruckersMP::LogLevel::Info, "[MonoCruise] No-collision zone state ready." );
+        // The client version goes in the log so collision readings can be tied to the build that made them.
+        const std::string ready = "[MonoCruise] No-collision zone state ready (client " + ( have_client ? client : std::string( "unknown" ) ) + ").";
+        sdk_log( TruckersMP::LogLevel::Info, ready.c_str() );
     } );
     return true;
 }

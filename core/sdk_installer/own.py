@@ -54,7 +54,7 @@ def _lane_features_on() -> bool:
 
 OWN_PLUGINS: tuple[OwnPlugin, ...] = (
     # Built from tmp_plugin/ (TruckersMP no-collision zone state, core/radar/README.md §18).
-    OwnPlugin(name="monocruise_tmp.dll", sha="9f4dbd2477808c65668df4babf7c41506bc9be23", label="TruckersMP plugin"),
+    OwnPlugin(name="monocruise_tmp.dll", sha="468a80c7b7f412984b7895dfeb5fe0badd112820", label="TruckersMP plugin"),
     # Built from plugins/ffb/ (lane departure rumble and steering); it patches the wheel's force, so opt-in.
     OwnPlugin(
         name="monocruise_ffb.dll", sha="c426d15c078f22c9361e7cf2c194346a0016c374",

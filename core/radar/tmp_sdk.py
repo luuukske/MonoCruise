@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Written once per rendered frame by tmp_plugin/ (monocruise_tmp.dll, "Experimental vehicle block").
+# Written at 20 Hz by tmp_plugin/ (monocruise_tmp.dll, "Experimental vehicle block").
 VEHICLES_TAG = r"Local\MonoCruiseTmpVehicles"
 VEHICLES_VERSION = 1
 MAX_SLOTS = 96
@@ -32,6 +32,8 @@ VEHICLES_SIZE = HEADER.size + MAX_SLOTS * SLOT.size
 
 KIND_TRACTOR, KIND_TRAILER, KIND_LOCAL_TRACTOR, KIND_LOCAL_TRAILER = 0, 1, 2, 3
 FLAG_PLACEMENT, FLAG_LINEAR, FLAG_ANGULAR, FLAG_SAMPLED = 1, 2, 4, 8
+# Player::CanCollideWith answers, plugin 1.0.6+ (tmp_plugin/README.md, "Collision flag"). Measurement only.
+FLAG_COLLIDE_KNOWN, FLAG_COLLIDE, FLAG_COLLIDE_REV_KNOWN, FLAG_COLLIDE_REV = 16, 32, 64, 128
 
 # Experimental switch: False keeps every TMP speed on the position fit.
 SDK_SPEED_ENABLED: bool = True
@@ -107,6 +109,17 @@ class SdkBody:
     @property
     def sampled(self) -> bool:
         return bool(self.flags & FLAG_SAMPLED)
+
+    @property
+    def can_collide(self) -> bool | None:
+        """``local.CanCollideWith(player)``; None if unanswered or plugin 1.0.5 and older. True read as ghosted
+        on 2026-12-10, the opposite of the docs (tmp_plugin/README.md, "Measured")."""
+        return bool(self.flags & FLAG_COLLIDE) if self.flags & FLAG_COLLIDE_KNOWN else None
+
+    @property
+    def can_collide_rev(self) -> bool | None:
+        """The same question asked through this player's handle (``player.CanCollideWith(local)``)."""
+        return bool(self.flags & FLAG_COLLIDE_REV) if self.flags & FLAG_COLLIDE_REV_KNOWN else None
 
     @property
     def stale(self) -> bool:

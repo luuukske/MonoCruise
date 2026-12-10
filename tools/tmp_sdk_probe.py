@@ -8,8 +8,10 @@ on TruckersMP, and ETS2LA's traffic plugin. Nothing here ships in the app.
     python tools/tmp_sdk_probe.py record            # Ctrl+C to stop
     python tools/tmp_sdk_analyze.py <recording>
 
-Recordings go to ``tools/tmp_sdk_runs/`` (gitignored) and hold positions and
-motion only: no player identity, no latency. Never imports ``core.settings``.
+Recordings go to ``tools/tmp_sdk_runs/`` (gitignored) and hold positions,
+motion, the zone state and each body's collision answers only: no player
+identity, no latency. ``tools/tmp_collide_analyze.py`` reads the collision
+answers (plugin 1.0.6). Never imports ``core.settings``.
 """
 
 from __future__ import annotations
@@ -32,9 +34,12 @@ from core.radar.scs_pose import ScsPose, ScsPoseReader  # noqa: E402
 from core.radar.tmp_sdk import (  # noqa: E402
     HEADER, MAX_SLOTS, SLOT, SdkBody, TmpSdkReader, decode_frame, qpc_s,
 )
+from core.radar.tmp_state import TmpStateReader  # noqa: E402
 
 RUNS_DIR = Path(__file__).resolve().parent / "tmp_sdk_runs"
-FILE_MAGIC = b"MCTSDK01"
+# 02 adds the zone state file as a fourth blob; 01 recordings read with ``state`` None.
+FILE_MAGIC = b"MCTSDK02"
+FILE_MAGIC_V1 = b"MCTSDK01"
 RECORD = struct.Struct("<dQBBHdddffff")
 
 _PAIRED_READ_ATTEMPTS = 3
@@ -64,6 +69,7 @@ class Record:
     traffic: bytes
     parked: bytes | None
     sdk: bytes
+    state: bytes | None = None
 
 
 def _write_blob(f, blob: bytes | None) -> None:
@@ -81,6 +87,7 @@ def write_record(f, rec: Record) -> None:
     _write_blob(f, rec.traffic)
     _write_blob(f, rec.parked)
     _write_blob(f, rec.sdk)
+    _write_blob(f, rec.state)
 
 
 def _read_blob(f) -> bytes | None:
@@ -97,21 +104,24 @@ def _read_blob(f) -> bytes | None:
 def read_records(path: Path) -> Iterator[Record]:
     """Every complete record in a recording; a truncated tail (killed recorder) is dropped."""
     with open(path, "rb") as f:
-        if f.read(len(FILE_MAGIC)) != FILE_MAGIC:
+        magic = f.read(len(FILE_MAGIC))
+        if magic not in (FILE_MAGIC, FILE_MAGIC_V1):
             raise ValueError(f"{path.name} is not a tmp_sdk_probe recording")
+        has_state = magic == FILE_MAGIC
         while True:
             fixed = f.read(RECORD.size)
             if len(fixed) < RECORD.size:
                 return
             try:
                 traffic, parked, sdk = _read_blob(f), _read_blob(f), _read_blob(f)
+                state = _read_blob(f) if has_state else None
             except (EOFError, zlib.error):
                 return
             (t_s, sim_us, paused, pose_ok, _pad, ex, ey, ez,
              speed, yaw, pitch, steer) = RECORD.unpack(fixed)
             yield Record(
                 t_s, sim_us, bool(paused), bool(pose_ok), ex, ey, ez,
-                speed, yaw, pitch, steer, traffic or b"", parked, sdk or b"",
+                speed, yaw, pitch, steer, traffic or b"", parked, sdk or b"", state,
             )
 
 
@@ -122,6 +132,7 @@ class Sampler:
         self.traffic = TrafficReader()
         self.pose = ScsPoseReader()
         self.vehicles = TmpSdkReader()
+        self.zone = TmpStateReader()
         self._pose_retry_at = 0.0
         logging.getLogger("core.radar.scs_pose").setLevel(logging.ERROR)
 
@@ -143,10 +154,14 @@ class Sampler:
                 break
         return raw, pose, self.vehicles.read_raw()
 
+    def zone_raw(self) -> bytes | None:
+        return self.zone.read_raw()
+
     def close(self) -> None:
         self.traffic.close()
         self.pose.close()
         self.vehicles.close()
+        self.zone.close()
 
 
 def _record(args: argparse.Namespace) -> int:
@@ -184,7 +199,7 @@ def _record(args: argparse.Namespace) -> int:
                     pose.x if pose else 0.0, pose.y if pose else 0.0, pose.z if pose else 0.0,
                     pose.speed if pose else 0.0, pose.yaw_norm if pose else 0.0,
                     pose.pitch_raw if pose else 0.0, pose.steer if pose else 0.0,
-                    raw[0], raw[1], trimmed(sdk) if sdk else b"",
+                    raw[0], raw[1], trimmed(sdk) if sdk else b"", sampler.zone_raw(),
                 ))
                 frames += 1
                 if frames % (int(args.hz) * 10) == 0:
@@ -210,8 +225,13 @@ def _match_prev(s: SdkBody, prev: list[tuple[int, float, float, float, int]]):
     return best
 
 
+def _yes_no(answer: bool | None) -> str:
+    return "-" if answer is None else ("y" if answer else "N")
+
+
 def _live(args: argparse.Namespace) -> int:
     reader = TmpSdkReader()
+    zone = TmpStateReader()
     prev: list[tuple[int, float, float, float, int]] = []
     try:
         while True:
@@ -222,9 +242,11 @@ def _live(args: argparse.Namespace) -> int:
                 time.sleep(1.0)
                 continue
             t = frame.read_s
+            st = zone.read(time.monotonic())
             print()
-            print(f"connected={int(frame.connected)}  bodies={len(frame.bodies)}")
-            print("  rig kind   dist   sdk km/h  long km/h  pos km/h  age ms  upd/s")
+            print(f"connected={int(frame.connected)}  in_zone={int(st.fresh and st.in_no_collision_zone)}  "
+                  f"bodies={len(frame.bodies)}")
+            print("  rig kind   dist   sdk km/h  long km/h  pos km/h  age ms  upd/s  collide (local asks / remote asks)")
             for s in frame.bodies[:args.rows]:
                 pos_kmh = upd_hz = float("nan")
                 p = _match_prev(s, prev)
@@ -234,13 +256,15 @@ def _live(args: argparse.Namespace) -> int:
                 kind = ("truck", "trail", "EGO", "EGO-t")[s.kind]
                 age = f"{s.age_ms:6.0f}" if s.sampled else "     -"
                 print(f"  {s.rig:3d} {kind:5s} {s.distance_m:6.1f} {s.speed_h * 3.6:9.1f} "
-                      f"{s.speed_long() * 3.6:10.1f} {pos_kmh:9.1f} {age} {upd_hz:6.1f}")
+                      f"{s.speed_long() * 3.6:10.1f} {pos_kmh:9.1f} {age} {upd_hz:6.1f}  "
+                      f"{_yes_no(s.can_collide)} / {_yes_no(s.can_collide_rev)}")
             prev = [(s.kind, s.x, s.z, t, s.updates) for s in frame.bodies]
             time.sleep(args.period)
     except KeyboardInterrupt:
         return 0
     finally:
         reader.close()
+        zone.close()
 
 
 def main() -> int:

@@ -2013,7 +2013,7 @@ shut for the whole 60 s in the destination zone, and AEB braked among the ~20 TM
 rigs parked there. Every teleport that day did the same. A layout 1 plugin has no
 count and keeps the old rule.
 
-**The per-player collision flag is not used.** The first build also required
+**The per-player collision flag is not used (re-measure open).** The first build also required
 zero collidable players, as a second signal. Measured live on 2026-10-06
 (TruckersMP 0.7.7.11, SDK 1.1.0, the earlier ETS2LA-based build polling from
 `OnPreRender`), `CanCollideWith` does not follow the zone:
@@ -2026,6 +2026,25 @@ zero collidable players, as a second signal. Measured live on 2026-10-06
   (`local.CanCollideWith(remote)`), it gave the same answers. Outside a zone,
   398 of 403 samples within 15 m read "cannot". It only flips for a vehicle
   practically touching ego, so per-vehicle ghosting is not possible with it.
+
+Plugin 1.0.6 records it again for a re-measure (Lukas, 2026-12-10: those readings
+may have been a TruckersMP bug): both call orders for every remote rig, with handles
+taken fresh on each publish (`tmp_plugin/README.md`, "Collision flag"). Clips carry
+it in the matched SDK frame. `tools/tmp_collide_analyze.py` reports it by ego zone
+and distance, for trucks closing on ego outside a zone, for players who just spawned
+near ego, around zone entries and exits, and every flip.
+
+The first drive (2026-12-10, `tmp_plugin/README.md`, "Measured") confirms the
+inverted reading: **true means ghosted**, the opposite of the docs, and it is only set
+within about 17 m of ego. In a zone, trucks within 5 m read true 99.5% of the time;
+outside zones no truck within 15 m did, and none closing on ego within 40 m. The
+2026-10-06 head-on "cannot" was a solid truck read right. Past about 20 m every truck
+reads false, so it cannot see a zone ahead at range. After a zone exit it kept
+parked trucks true until about 22.5 m away: TruckersMP's own exit hold looks wider
+than `ExitGhostHold`'s body overlap. Trucks inside a zone read false until ego
+entered it (two approaches that night), so it gives no warning of a zone ahead;
+spawns outside a zone were not seen yet. Nothing acts on it
+(`tests/test_tmp_collide_flag.py`) until more drives back that up.
 
 The zone event matched every entry and exit to the second. The veto kept the gate
 shut through both in-zone emergency brakes that day (clips `75dd6f2f`,
@@ -2074,7 +2093,7 @@ window starts after the exit replays without the hold.
   the pipeline; a latched ghost is drawn as the threat it still is.
 - Per-player suppression beyond the exit hold (one ghost among collidable players
   at a zone edge) needs a per-player signal TruckersMP does not provide reliably
-  yet. Candidate SDK data is listed in `tmp_plugin/README.md`. Until then AEB's
+  yet (the collision flag re-measure above is open). Candidate SDK data is listed in `tmp_plugin/README.md`. Until then AEB's
   overlap gate (`core/aeb/README.md` §4) covers the clearest case geometrically:
   a body deep inside ego, anywhere, AI or TMP.
 
@@ -2089,8 +2108,10 @@ window starts after the exit replays without the hold.
 - Arm the exit hold on anything but `exited_zone`, arm a body that is not inside
   ego's inset box, extend a hold past separation, or re-arm a released rig: each
   turns a real truck into a ghost.
-- Use `CanCollideWith` / `players_collidable` to suppress anything until it is
-  re-measured: it read "cannot collide" for real trucks.
+- Use `CanCollideWith` / `players_collidable` to suppress anything until the
+  plugin 1.0.6 re-measure shows it reads solid trucks as solid: on 2026-10-06 it
+  read "cannot collide" for real trucks, a head-on one closing outside a zone
+  included.
 - Feed `ncz_ids` to ACC.
 
 `tools/tmp_ncz_probe.py` shows the state live while driving.
