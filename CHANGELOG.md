@@ -18,6 +18,7 @@ renames it to the released version and starts a fresh `[Unreleased]` above it.
 
 ### Changed
 - **Close-follow warning hard to notice**: the warning triangle alone was easy to miss, so the vehicle on the panel now turns orange with it.
+- **Low braking intensity warning**: it popped up whenever the in-game slider sat under 100%. It now warns only below 85%.
 
 ### Fixed
 

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from core.scs_profile.intensity import (
-    AEB_UNSAFE_INTENSITY,
+    AEB_LOW_I_WARN_UI,
     DEFAULT_BRAKE_INTENSITY,
     TUNE_BRAKE_INTENSITY,
     BrakeIntensityCache,
@@ -19,6 +19,7 @@ from core.scs_profile.intensity import (
 from core.scs_profile.reader import (
     _adaptive_label,
     _brake_slider_pct,
+    brake_ui_cvar,
     brake_ui_scale,
     decode_profile_hex,
     parse_controls_constants,
@@ -269,10 +270,11 @@ def test_low_i_aeb_warning_skips_when_aeb_is_off():
     assert w.tick(0.5, aeb_enabled=False, now=10.0) is False
 
 
-def test_low_i_aeb_warning_skips_at_or_above_100pct():
+def test_low_i_aeb_warning_starts_below_85pct():
     w = LowBrakeIntensityAebWarning()
-    assert w.tick(AEB_UNSAFE_INTENSITY, aeb_enabled=True, now=10.0) is False
-    assert w.tick(1.1, aeb_enabled=True, now=10.0) is False
+    assert w.tick(brake_ui_cvar(AEB_LOW_I_WARN_UI), aeb_enabled=True, now=10.0) is False
+    assert w.tick(1.0, aeb_enabled=True, now=10.0) is False
+    assert w.tick(brake_ui_cvar(AEB_LOW_I_WARN_UI - 0.01), aeb_enabled=True, now=10.0) is True
 
 
 def test_low_i_aeb_warning_fires_hourly(caplog):
@@ -280,7 +282,7 @@ def test_low_i_aeb_warning_fires_hourly(caplog):
     assert w.tick(0.5, aeb_enabled=True, now=10.0) is True
     assert w.tick(0.5, aeb_enabled=True, now=10.0 + 3599.0) is False
     assert w.tick(0.5, aeb_enabled=True, now=10.0 + 3600.0) is True
-    assert "below 100%" in caplog.text
+    assert "below 85%" in caplog.text
 
 
 def test_a_small_input_brakes_the_same_across_the_slider():
@@ -316,7 +318,10 @@ def test_effective_pedal_saturates_like_the_game():
 
 def test_brake_ui_scale_labels():
     assert brake_ui_scale(1.0 / 3.0) == pytest.approx(0.5)
+    assert brake_ui_scale(1.0) == pytest.approx(1.0)
     assert brake_ui_scale(3.0) == pytest.approx(1.5)
+    assert brake_ui_scale(brake_ui_cvar(0.85)) == pytest.approx(0.85)
+    assert brake_ui_cvar(brake_ui_scale(1.39)) == pytest.approx(1.39)
 
 
 def test_a_high_slider_remaps_the_cruise_pedal_down():

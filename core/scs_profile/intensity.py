@@ -4,8 +4,8 @@ The slider makes the same pedal brake harder (1/3 left, 1 centre, 3 right).
 Cruise and the driver's pedal send ``min(1, logical * 1.1 / I)``, so a given pedal
 brakes the same at every setting; capacity learning undoes that same remap with
 ``effective_brake_pedal``. AEB and em_stop pass ``full_authority``. AEB's own
-capacity and sent-axis pedal live in ``core/sending_thread/aeb_capacity.py``. I below 1.0 cannot be
-fully recovered; warn while AEB is enabled. See README.md.
+capacity and sent-axis pedal live in ``core/sending_thread/aeb_capacity.py``. Below 85% on the
+slider, warn while AEB is enabled. See README.md.
 """
 
 from __future__ import annotations
@@ -14,13 +14,14 @@ import logging
 import threading
 import time
 
-from .reader import read_selected_profile
+from .reader import brake_ui_cvar, read_selected_profile
 
 log = logging.getLogger(__name__)
 
 TUNE_BRAKE_INTENSITY: float = 1.1
 DEFAULT_BRAKE_INTENSITY: float = 1.0
-AEB_UNSAFE_INTENSITY: float = 1.0
+AEB_LOW_I_WARN_UI: float = 0.85
+_AEB_LOW_I_WARN: float = brake_ui_cvar(AEB_LOW_I_WARN_UI)
 _REFRESH_S: float = 2.0
 _I_MIN: float = 1.0 / 3.0
 _I_MAX: float = 3.0
@@ -132,7 +133,7 @@ class BrakeIntensityCache:
 
 
 class LowBrakeIntensityAebWarning:
-    """Hourly popup when I is below 1.0 and AEB is enabled. See README.md."""
+    """Hourly popup when the slider is below 85% and AEB is enabled. See README.md."""
 
     def __init__(self) -> None:
         self._last_popup_mono: float = 0.0
@@ -143,18 +144,18 @@ class LowBrakeIntensityAebWarning:
         aeb_enabled: bool,
         now: float | None = None,
     ) -> bool:
-        """Return True after firing. No-op when AEB is off or I is at least 1.0."""
+        """Return True after firing. No-op when AEB is off or the slider is at least 85%."""
         if not aeb_enabled:
             return False
-        if clamp_brake_intensity(intensity) >= AEB_UNSAFE_INTENSITY:
+        if clamp_brake_intensity(intensity) >= _AEB_LOW_I_WARN:
             return False
         t = time.monotonic() if now is None else float(now)
         if self._last_popup_mono > 0.0 and t - self._last_popup_mono < _AEB_LOW_I_WARN_S:
             return False
         self._last_popup_mono = t
         log.warning(
-            "Braking intensity is below 100%. This reduces "
-            "AEB effectiveness.",
+            "Braking intensity is below %d%%. This reduces AEB effectiveness.",
+            round(AEB_LOW_I_WARN_UI * 100),
             extra={"popup": True},
         )
         log.warning(

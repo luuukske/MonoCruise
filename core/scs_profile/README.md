@@ -89,7 +89,8 @@ Measurements and the reasoning are in `core/sending_thread/README.md` under
 At `I = 1.1` this is identity. At `I = 1.0` (100% UI) cruise is `* 1.1`, the
 linear stand-in for the old `b ** 0.91`. Unreadable files behave as `I = 1.0`.
 A weak slider (`I < 1.0`) cannot be fully recovered: pedal 1.0 only reaches
-`I / 1.1` of the tune's travel. If AEB is enabled, warn once an hour.
+`I / 1.1` of the tune's travel. If AEB is enabled and the slider is below 85%,
+warn once an hour.
 
 ## AV
 

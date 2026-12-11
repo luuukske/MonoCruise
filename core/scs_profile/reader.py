@@ -493,6 +493,13 @@ def brake_ui_scale(cvar: float | None) -> float:
     return 0.5 + pos
 
 
+def brake_ui_cvar(scale: float) -> float:
+    """Geometric cvar for a UI fraction. 0.5/1/1.5 -> 1/3, 1, 3."""
+    lo, hi = _BRAKE_INTENSITY_MIN, _BRAKE_INTENSITY_MAX
+    pos = min(max(float(scale), 0.5), 1.5) - 0.5
+    return lo * (hi / lo) ** pos
+
+
 def _brake_slider_pct(value: float | None) -> float | None:
     """In-game Gameplay slider percent: 50 left, 100 centre, 150 right."""
     if value is None or value <= 0:

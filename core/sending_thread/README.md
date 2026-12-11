@@ -787,7 +787,7 @@ What follows from it:
 
 Sub-engagement FF assist and cruise stay on the invert and on the tracker in tune
 units, so a slider change does not retune ACC. `I < 1.0` cannot be fully
-recovered: if AEB is enabled, warn once an hour.
+recovered. If AEB is enabled and the slider is below 85%, warn once an hour.
 
 `SendingThreadData.abackward` stays logical so the viz bar does not show the
 remapped axis. `recent_brake_outputs` and the AEB observer use the sent value,
