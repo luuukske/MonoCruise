@@ -25,6 +25,7 @@ from core.radar.elevation import MAX_EGO_GRADE
 from core.radar.ego_geometry import EgoGeometry, calibration_geometry
 from core.radar.ego_path_model import EgoPathModel, EgoPathState
 from core.aeb.lane_join import LaneJoinTracker, lane_join_frame, lane_join_sight
+from core.aeb.learned_paths import LearnedPaths
 from core.aeb.road_paths import RoadPaths
 from core.radar.bent_path import BentPath, bend_arc, offset_curvature
 from core.radar.tmp_state import ego_box
@@ -909,6 +910,9 @@ class AEBThread(BaseThread):
         self._read_map_snapshot = _live_map_snapshot
         # Road-bent arcs for ego and targets (README road-bent trajectories).
         self._road_paths = RoadPaths()
+        # Scene lookahead paths in the road path's slot and for lane changers (README learned paths).
+        self._learned = LearnedPaths()
+        self._learned_failed = False
         # LOS tracks for engagement-entry CBDR veto (README LOS veto).
         self._los_tracks: dict[int, deque] = {}
         # Per-target (t, d_miss) for turn-into-path closing rate (README).
@@ -1302,6 +1306,44 @@ class AEBThread(BaseThread):
         threading.Thread(target=_run, daemon=True).start()
         logger.info("RadarVisualizer running on http://127.0.0.1:5000")
 
+    def _read_lookahead_inputs(self) -> tuple[bool, bool, float, float, int, float]:
+        """(blinker left, blinker right, gas, brake, trailers, mass) for the learned paths. Never raises."""
+        bl = br = False
+        trailers, mass = 0, 0.0
+        try:
+            tel = registry.get_thread("telemetry_thread")
+            if tel is not None and tel.is_alive():
+                with tel.data._lock:
+                    bl = bool(getattr(tel.data, "blinkerLeft", False))
+                    br = bool(getattr(tel.data, "blinkerRight", False))
+                    trailers = int(getattr(tel.data, "trailer_count", 0) or 0)
+                    mass = float(getattr(tel.data, "estimated_total_mass_kg", 0.0) or 0.0)
+        except (KeyError, AttributeError):
+            pass
+        brake, gas, _ = self._read_pedals_for_capture()
+        return bl, br, gas, brake, trailers, mass
+
+    @property
+    def ego_prediction(self):
+        """Ego's predicted path for ACC's lookahead, or None; replaced whole each run, safe to read."""
+        return self._learned.ego_prediction
+
+    def _step_learned(self, cal: AEBCalibration, now: float, frame_t: float, x: float, z: float, yaw: float,
+                      speed: float, steer: float, kappa: float, origin: float, vehicles, tmp: bool,
+                      ego_arc: ArcPath) -> ArcPath | None:
+        """Step the learned paths on this frame; ego's arc along its predicted path, or None."""
+        try:
+            inputs = self._read_lookahead_inputs()
+            self._learned.step(now, self._road_paths.snapshot, (frame_t, x, z, yaw, speed, steer, kappa, origin),
+                               vehicles, (*inputs, tmp), cal)
+            return self._learned.ego_arc(ego_arc, now)
+        except Exception:
+            if not self._learned_failed:
+                logger.warning("learned path failed; AEB keeps the map road path", exc_info=True)
+            self._learned_failed = True
+            self._learned.clear()
+            return None
+
     def _bind_road_paths(self, cal: AEBCalibration) -> None:
         """Bind this frame's map snapshot; a failing read leaves every arc plain."""
         try:
@@ -1439,6 +1481,14 @@ class AEBThread(BaseThread):
             bent = self._road_paths.bend_ego([ego_arc], ego_curvature)[0]
             if isinstance(bent, BentPath):
                 road_arc = bent
+            # One prediction serves AEB's road path and ACC's lookahead (core/road_layout/learned_path.py).
+            if cal.learned_path_enabled or bool(getattr(Settings, "acc_scene_lookahead", False)):
+                learned = self._step_learned(
+                    cal, now_mono, radar_t_mono, ego_x, ego_z, ego_yaw_rad, ego_speed, steer,
+                    ego_curvature, geometry.path_origin_m, vehicles, tmp_traffic_session, ego_arc,
+                )
+                if cal.learned_path_enabled and isinstance(learned, BentPath):
+                    road_arc = learned
         # Ego along every lane it could take, for target follow's verdict (README); built on
         # first use, so a frame with no body reaching that stage pays nothing.
         ego_follow_fn = (cache(partial(self._road_paths.follow_ego, ego_arc, cal))
@@ -1648,6 +1698,14 @@ class AEBThread(BaseThread):
                     self._curvature_blender, now_mono,
                     follow_decel_ms2=follow_decel,
                 )
+                # A mover changing lanes alongside ego runs along its predicted path's shape (README).
+                if (v.id in self._learned.target_ids and v.id not in self._latched_threat_ids
+                        and not getattr(v, "crash_confirmed", False) and self._road_paths.active
+                        and cal.learned_path_enabled and cal.learned_target_paths):
+                    shaped = self._learned.target_arcs(v.id, all_t, now_mono)
+                    if shaped is not None:
+                        all_t = shaped
+                        cross_list = [_apply_cross_zone(bt, cross_pad, cal) for bt in all_t]
                 # Ahead in ego's lane twice over: along its road path and on the map lane itself,
                 # so a car on the shoulder of a bend stays with the plain arcs.
                 if road_arc is not None and all_t and road_ahead_in_lane(

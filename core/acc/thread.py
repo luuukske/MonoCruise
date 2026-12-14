@@ -77,6 +77,20 @@ class ACCThread(BaseThread):
     def setup(self) -> None:
         logger.debug("acc setup complete")
 
+    def _read_ego_prediction(self):
+        """AEB's predicted ego path while the lookahead switch is on (README §9); None otherwise. Never raises."""
+        self._tracker.use_learned_path = bool(getattr(Settings, "acc_scene_lookahead", False))
+        if not self._tracker.use_learned_path:
+            return None
+        try:
+            aeb = registry.get_thread("aeb_thread")
+            if not aeb.is_alive():
+                return None
+            return aeb.ego_prediction
+        except (KeyError, AttributeError):
+            logger.debug("aeb thread unavailable; ACC keeps the map path")
+            return None
+
     def teardown(self) -> None:
         self._close_follow.reset()
         with self.data._lock:
@@ -177,6 +191,7 @@ class ACCThread(BaseThread):
         self._last_snapshot_t = t_radar
 
         bl_left, bl_right = self._read_blinkers()
+        ego_prediction = self._read_ego_prediction()
 
         try:
             leads = self._tracker.update(
@@ -191,6 +206,7 @@ class ACCThread(BaseThread):
                 off_surface_ids=off_ids,
                 ego_geometry=geometry if isinstance(geometry, EgoGeometry) else None,
                 map_snapshot=self._read_map(),
+                ego_prediction=ego_prediction,
             )
         except Exception:
             logger.exception("acc tracker update failed; holding previous leads")

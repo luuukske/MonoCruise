@@ -9,6 +9,7 @@ from core.aeb.calibration import DEFAULT as _CAL, ego_path_params
 from core.aeb.clip_schema import Clip, ConsumedContext, LiveAEB, RadarFrameRecord
 from core.aeb.clip_timebase import decode_buffers, replay_frames
 from core.aeb.filters import VehicleCurvatureBlender, _vehicle_curvature_blend, travel_sign
+from core.aeb.learned_paths import LearnedPaths
 from core.aeb.road_paths import RoadPaths
 from core.aeb.thread import (
     AEBSnapshot, AEBState, _INF, _dampen_turning_curvature,
@@ -408,6 +409,7 @@ def replay_clip(clip: Clip, *, stream=None, radar_frames=None, map_provider=None
 
     cal_rec = clip.metadata.calibration or {}
     road_paths = RoadPaths()
+    learned = LearnedPaths() if map_provider is not None and _CAL.learned_path_enabled else None
 
     trailer_locks: dict[int, int] = {}
     out: list[ReviewFrame] = []
@@ -433,7 +435,7 @@ def replay_clip(clip: Clip, *, stream=None, radar_frames=None, map_provider=None
         )
         if map_provider is not None:
             snap = _bend_snapshot(snap, road_paths, map_provider(ego, vehicles_eff, tk.t_mono),
-                                  path_state.kappa_path, tk.t_mono)
+                                  path_state.kappa_path, tk.t_mono, learned, (ft, ego, vehicles, tk.consumed))
         out.append(ReviewFrame(
             tk.t_mono - t0, tk.t_mono, snap, tk.live_aeb, tk.consumed,
             raw_target_decel(tk.live_aeb, cal_rec),
@@ -442,8 +444,12 @@ def replay_clip(clip: Clip, *, stream=None, radar_frames=None, map_provider=None
 
 
 def _bend_snapshot(snap: AEBSnapshot, road_paths: RoadPaths, map_snap, kappa: float,
-                   now: float) -> AEBSnapshot:
-    """The snapshot with ego's road path, and road-ahead targets bent, the way AEB does live."""
+                   now: float, learned: LearnedPaths | None = None, learned_in=None) -> AEBSnapshot:
+    """The snapshot with ego's road path, and road-ahead targets bent, the way AEB does live.
+
+    With ``learned`` the road path is the learned one where it has a path, and lane changers
+    run along their predicted shape (README, Learned paths).
+    """
     from dataclasses import replace
 
     from core.aeb.lane_frame import road_ahead_in_lane
@@ -453,9 +459,30 @@ def _bend_snapshot(snap: AEBSnapshot, road_paths: RoadPaths, map_snap, kappa: fl
     if not road_paths.active or snap.ego_arc is None:
         return snap
     road = road_paths.bend_ego([snap.ego_arc], kappa)[0]
-    if not isinstance(road, BentPath):
-        return snap
     arcs = dict(snap.vehicle_arcs)
+    if learned is not None and learned_in is not None:
+        ft, ego, vehicles, consumed = learned_in
+        geo = ego.geometry() or calibration_geometry(_CAL.ego_half_length, _CAL.ego_half_width, _CAL.arc_start_pctg)
+        learned.step(
+            now, road_paths.snapshot,
+            (ft if ft is not None else now, ego.coordinateX, ego.coordinateZ, ego.rotationX * 2.0 * math.pi,
+             ego.speed, ego.userSteer, kappa, geo.path_origin_m),
+            vehicles,
+            (ego.blinkerLeft, ego.blinkerRight, consumed.gasval, consumed.brakeval, ego.trailer_count,
+             ego.estimated_total_mass_kg or 0.0, any(v.is_tmp for v in vehicles)),
+            _CAL,
+        )
+        own = learned.ego_arc(snap.ego_arc, now)
+        if isinstance(own, BentPath):
+            road = own
+        if _CAL.learned_target_paths:
+            for vid in learned.target_ids:
+                lst = arcs.get(vid)
+                shaped = learned.target_arcs(vid, list(lst), now) if lst else None
+                if shaped is not None:
+                    arcs[vid] = shaped
+    if not isinstance(road, BentPath):
+        return replace(snap, vehicle_arcs=arcs) if arcs != snap.vehicle_arcs else snap
     for vid, lst in snap.vehicle_arcs.items():
         if (lst and road_ahead_in_lane(road, snap.ego_arc, list(lst), _CAL.lane_half_width)
                 and road_paths.in_ego_lane(lst[0].start_x, lst[0].start_z, 2.25)):

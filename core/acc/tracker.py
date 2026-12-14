@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from core.aeb.bend_pose import BendPose
 from core.aeb.calibration import DEFAULT as BEND_POSE_CAL
 from core.radar.ego_geometry import EgoGeometry
+from core.road_layout.learned_path import apply_prediction
 from core.road_layout.path_context import build_path_context
 from core.radar.ego_path import EGO_POSITION_HISTORY_LEN
 from core.radar.traffic import Vehicle
@@ -232,6 +233,8 @@ class ACCTracker:
     last_corridor_half: float = 0.0
     last_road_model: RoadModel = field(default_factory=RoadModel)
     last_map_ctx: object | None = None
+    # Map path along AEB's predicted ego path when set (README §9); off leaves it untouched.
+    use_learned_path: bool = False
 
     @staticmethod
     def _ego_local(
@@ -392,6 +395,7 @@ class ACCTracker:
         off_surface_ids: frozenset[int] = frozenset(),
         ego_geometry: EgoGeometry | None = None,
         map_snapshot=None,
+        ego_prediction=None,
     ) -> list[LeadInfo]:
         """Tick the tracker. Returns up to PUBLISHED_LEADS in-lane leads, closest first (after trailer swap).
 
@@ -427,6 +431,8 @@ class ACCTracker:
             map_snapshot, ego_x, ego_z, ego_fwd_x, ego_fwd_z,
             ego_arc.curvature, ego_speed_ms, path_origin,
         ) if map_snapshot is not None else None
+        if self.use_learned_path:
+            map_ctx = apply_prediction(map_ctx, ego_prediction, now_mono, ego_speed_ms)
         self.last_map_ctx = map_ctx
         bend_pose = None
         if map_ctx is None and BEND_POSE_CAL.bend_pose_enabled:

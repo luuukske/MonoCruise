@@ -116,6 +116,8 @@ class RoadPaths:
     def active(self) -> bool:
         return self._snap is not None
 
+    snapshot = property(lambda self: self._snap)
+
     def bend_ego(self, arcs: list[ArcPath], kappa: float) -> list[ArcPath]:
         route = getattr(self._snap, "route", None) if self._snap is not None else None
         return self._bend("ego", route, arcs, kappa)

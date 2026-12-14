@@ -170,6 +170,69 @@ def test_a_swerve_back_toward_a_car_on_the_side_ego_leaves_counts():
     assert not _clear(back, _parked(9.0, ahead=40.0))
 
 
+def _on_bend(radius: float, x: float, s: float) -> tuple[float, float, float]:
+    """``(x, z, yaw)`` ``s`` m along the bend from the lane at ``x`` through ego's place."""
+    c = -radius
+    r = abs(x - c)
+    th = s / r
+    return c + (x - c) * math.cos(th), -50.0 - r * math.sin(th), math.copysign(th, radius)
+
+
+def _bend_window(radius: float) -> LaneWindow:
+    """The three lanes on one bend through ego's place 50 m up the road: left for radius > 0."""
+    lines = []
+    for k, x in enumerate(_LANES_M):
+        pts = tuple(_on_bend(radius, x, float(s))[:2] for s in range(-100, 450, 5))
+        lines.append(LaneLine("road", f"lane{k}", tuple((px, 0.0, pz) for px, pz in pts),
+                              None, 1, k, len(_LANES_M), x))
+    lines = tuple(lines)
+    lanes = tuple(pack_lane(line) for line in lines)
+    return LaneWindow(lines, (), (0, 0, 0, 0), lanes, LineIndex(lanes))
+
+
+def _bend_paths(radius: float, offset: float, drift: float, ego_kappa: float, cal=CAL) -> RoadPaths:
+    """Ego on the middle lane of that bend, ``offset`` m right of it, moving right at ``drift``."""
+    window = _bend_window(radius)
+    x, z = _LANES_M[1] + offset, -50.0
+    route = build_route(window.lanes, window.index, 1, x, z, 0.0, -1.0)
+    paths = RoadPaths()
+    paths.frame(SimpleNamespace(route=route, window=window, target_routes={}), cal, 0.0)
+    assert paths.bind_ego_lane(x, z, cal, drift, -_SPEED, ego_kappa)
+    paths.bind_lane_change(x, z, cal)
+    return paths
+
+
+def _bend_parked(radius: float, ahead: float):
+    """A car parked in the right lane, ``ahead`` m along the bend, turned with it."""
+    x, z, yaw = _on_bend(radius, _LANES_M[2], ahead)
+    return make_vehicle(9, x, z, math.degrees(yaw), 0.0, 0.0, 2.5, 10.0), yaw
+
+
+def test_the_lane_turning_away_from_the_side_ego_leaves_is_no_swing_back():
+    # fab094c2: moving left off a car parked in the right lane while the lane turns left
+    # (R 250, 2.5 m/s^2) and ego turns less, so ego reads swinging back right at 1.9 m/s^2.
+    kappa = 1.0 / 250.0
+    paths = _bend_paths(250.0, 0.3, -0.9, 0.25 * kappa)
+    car, yaw = _bend_parked(250.0, 40.0)
+    assert lane_change_clear(paths, car, yaw, _EGO_HW, _SPEED, CAL)
+    off = replace(CAL, lane_change_excuse_lane_turn=False)
+    paths = _bend_paths(250.0, 0.3, -0.9, 0.25 * kappa, off)
+    assert not lane_change_clear(paths, car, yaw, _EGO_HW, _SPEED, off)
+
+
+def test_a_swerve_back_beyond_the_lane_turn_still_counts():
+    # The same bend, ego turning right at 7.5 m/s^2 against its lane, 5 beyond the lane's own
+    # turn: a swerve back (1d7eb731).
+    kappa = 1.0 / 250.0
+    paths = _bend_paths(250.0, 0.3, -0.9, kappa - 7.5 / (_SPEED * _SPEED))
+    car, yaw = _bend_parked(250.0, 40.0)
+    assert not lane_change_clear(paths, car, yaw, _EGO_HW, _SPEED, CAL)
+    # On a bend turning toward the car the lane's turn is never excused.
+    right = _bend_paths(-250.0, 0.3, -0.9, -2.0 * kappa)
+    car, yaw = _bend_parked(-250.0, 40.0)
+    assert not lane_change_clear(right, car, yaw, _EGO_HW, _SPEED, CAL)
+
+
 def test_switched_off_there_is_no_lane_change_frame():
     off = replace(CAL, lane_change_clear=False)
     window = _window()

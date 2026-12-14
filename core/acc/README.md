@@ -503,6 +503,12 @@ lead failsafe reads the raw arc laterals (§10). The road
 model itself is not fitted on map data: map rows inside the fit (an earlier
 experiment) inflated `trust_at`, which is calibrated on traffic-only fits.
 
+With `Settings.acc_scene_lookahead` (config only, on by default since 2026-12-14) the map path's
+shape is AEB's predicted ego path (`core/road_layout/README.md`, Learned lookahead for ACC): one
+prediction, made in AEB's thread and read here through the registry. Its trust stays the map path's
+own, and every consumer above reads it unchanged. Off, a missing AEB thread or a stale prediction
+leaves the map path exactly as before (`tracker.use_learned_path`, `ACCThread._read_ego_prediction`).
+
 Measured with `tools/map_acc_eval.py` (435 clips, truth = distance to ego's own
 later path; locked = score above the confidence floor), base -> map:
 

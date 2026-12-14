@@ -15,6 +15,7 @@ renames it to the released version and starts a fresh `[Unreleased]` above it.
 
 ### Added
 - **ACC slows down for bends.** With map data, ACC spreads braking over the approach, holds a steady speed through the bend for your selected profile and speeds back up on the straights between bends. Short bends are taken at the speed you would drive them cutting the corner.
+- **Better path prediction through lane changes, exits and roundabouts**: with map data, ACC and AEB now predict where you are driving from your steering, blinkers, the road ahead and nearby traffic instead of following the map lane alone, so ACC keeps to the right vehicle and AEB looks where you are actually going.
 
 ### Changed
 - **Close-follow warning hard to notice**: the warning triangle alone was easy to miss, so the vehicle on the panel now turns orange with it.
@@ -25,7 +26,7 @@ renames it to the released version and starts a fresh `[Unreleased]` above it.
 #### Automatic Emergency Braking (AEB)
 - **Brake assist too strong when you brake yourself**: braking lightly toward slowing traffic or into a roundabout could make AEB press the brake much harder than you did. It now only helps for a threat it is sure of, adds a little to a light press and builds up smoothly, and gives the full braking needed once you are braking firmly.
 - **Short hard stabs of the brake for nothing**: a false trigger of a split second still braked hard for about a third of a second. Unless the threat is dead ahead in your lane, AEB now starts with a light brake for a tenth of a second before braking fully, and lets go as soon as the threat is gone.
-- **Braking for vehicles a lane or more beside you**: AEB could brake for a vehicle driving in another lane, one ending its lane change in the next lane, or an oncoming car passing in its own lane, also on bends, because it trusted their wobbly measured path too much. It now trusts that guess for a shorter time and judges an oncoming car a lane over by where it is on the road, so a cut-in from further over is braked for a moment later.
+- **Braking for vehicles a lane or more beside you**: AEB could brake for a vehicle driving in another lane, one ending its lane change in the next lane, an oncoming car passing in its own lane, or parked trucks in the lane you were leaving where your lane curved onto an exit. It now trusts their wobbly measured path for a shorter time, judges an oncoming car a lane over by where it is on the road and no longer reads your lane's own curve as you steering back, so a cut-in from further over is braked for a moment later.
 - **No braking for a car braking ahead on a bend**: AEB could hold off for a car braking in your lane round a bend because its line of sight pointed off the road. With map data it now trusts the map that the car is in your lane.
 - **Braking at junctions for traffic that clears or stays in its lane**: AEB could brake for a car or truck turning out of a side road into the oncoming lane, for one crossing in front of you that was going to clear, or for traffic on the road you were turning onto. It now expects a turn to tighten and end in its lane and, like a driver, waits a moment longer before braking for crossing traffic.
 

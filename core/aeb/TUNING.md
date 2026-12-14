@@ -193,6 +193,7 @@ the standard corpus score replays without a map and cannot see them.
 | `lane_change_overshoot_m` | 0.5 m | How far past that lane centre the stop may land |
 | `lane_change_min_free_m` | 1.0 m | Room beyond ego's half width; 0.5 cut too close at 138 km/h (`870f17e3`) |
 | `lane_change_lane_min_m` / `lane_change_lane_max_m` | 2.5 / 7.0 m | Where the neighbour lane is searched beside ego's |
+| `lane_change_excuse_lane_turn` | True | The swing-back excursion leaves out the lane's own turn away from the side ego leaves (`fab094c2`) |
 | `lane_keep_enabled` | True | `LaneKeepFilter`, the last stage |
 | `lane_keep_max_ego_offset_m` | 0.8 m | Lane keep only with ego this close to the centre of the lane it keeps (1.6 lost `86aaab6d`, `8a5612e7`, `0a20598b`) |
 | `lane_keep_max_ego_heading_deg` | 20 deg | Same, on ego's heading |

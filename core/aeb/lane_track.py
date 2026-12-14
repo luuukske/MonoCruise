@@ -85,10 +85,23 @@ def lane_change_clear(road_paths: "RoadPaths", v: "Vehicle", yaw_rad: float, ego
     far, near, ahead, side = seen
     # On the side ego leaves, a turn back toward the body counts (1d7eb731 swerved back at 5 m/s^2).
     t_reach = min(ahead / max(ego_speed, 1.0), cal.lane_clear_drift_horizon_s)
-    near -= _excursion(-side * keep[1], -side * keep[2], t_reach)
+    toward = -side * keep[2]
+    if cal.lane_change_excuse_lane_turn:
+        # Its lane turning away from that side is the lane's doing, not ego's (fab094c2, README).
+        toward -= max(0.0, side * _lane_follow_accel(road_paths, ego_speed))
+    near -= _excursion(-side * keep[1], toward, t_reach)
     if max(far, near) < cal.lane_change_min_free_m:
         return False
     return lane_drivable(road_paths, ahead, ego_speed, cal, keep=True)
+
+
+def _lane_follow_accel(road_paths: "RoadPaths", ego_speed: float) -> float:
+    """Rightward lateral accel of a truck following ego's keep lane at ego's place on it."""
+    keep = road_paths.keep_lane
+    if keep is None:
+        return 0.0
+    # Curvature is positive to the left.
+    return -ego_speed * ego_speed * keep[0].kappa_at(keep[1])
 
 
 def lane_drivable(road_paths: "RoadPaths", ahead: float, ego_speed: float,

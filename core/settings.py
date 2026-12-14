@@ -137,6 +137,9 @@ class Settings(metaclass=_SingletonMeta):
     # Layer TruckersMP's own map additions over the base map while connected to a server.
     # A config.json switch only; off leaves the base game's roads.
     map_tmp_enabled: bool = True
+    # ACC's lane lookahead along AEB's predicted ego path (core/road_layout/learned_path.py).
+    # A config.json switch; off leaves ACC on the map path exactly as without it.
+    acc_scene_lookahead: bool = True
     # Lane departure rumble on the wheel's force feedback (core/lane_departure). Off by default; Warn in the
     # settings' Lane departure dropdown.
     ldw_enabled: bool = False

@@ -470,6 +470,20 @@ class AEBCalibration:
     road_bend_ramp_s: float = 1.0
     road_bend_max_lat_ms2: float = 25.0
 
+    # Learned paths (README "Learned paths"): the scene lookahead's ego path in the road path's
+    # slot, and its shape for up to learned_target_max movers changing lanes alongside ego.
+    learned_path_enabled: bool = True
+    # Off: on the map corpus it lost 68ca7d28 and 2d4d8028 (sev 5) for 7 false-brake clips.
+    learned_target_paths: bool = False
+    learned_target_max: int = 2
+    learned_target_lat_ms: float = 0.5
+    learned_target_toward_max_ms: float = 1.0
+    learned_target_hold_s: float = 1.0
+    learned_target_max_angle_deg: float = 30.0
+    learned_target_ahead_m: float = 100.0
+    learned_target_behind_m: float = 20.0
+    learned_target_side_m: float = 12.0
+
     # Lane track (README): a body held on ego's own track along its map lane is kept where a
     # stage would drop it as oncoming in its lane or parked off ego's path. No map, no effect.
     lane_track_enabled: bool = True
@@ -513,6 +527,8 @@ class AEBCalibration:
     lane_change_lane_max_m: float = 7.0
     # Frame handover (README): settling in the lane ego moved onto needs no slowing yet.
     lane_change_handover_carry: bool = True
+    # Swing-back (README): the lane turning away from the side ego leaves is not ego swinging back.
+    lane_change_excuse_lane_turn: bool = True
     # Lane join (README): a mover heading for the lane beside ego's, able to stop on its centre
     # at this lateral decel and moving across slower than this, is not braked for.
     lane_join_enabled: bool = True

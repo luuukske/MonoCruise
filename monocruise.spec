@@ -19,6 +19,8 @@ datas = [
     ('ui/popup/icons',          'ui/popup/icons'),
     ('ui/cc_panel/assets',      'ui/cc_panel/assets'),
     ('core/aeb/AEB_warning.wav','core/aeb'),
+    # Scene lookahead weights for AEB's and ACC's ego path (core/road_layout/README.md, Scene lookahead).
+    ('core/road_layout/scene_lookahead_model.npz', 'core/road_layout'),
     # MonoCruise's own game plugins, built from tmp_plugin/ (core/sdk_installer/README.md).
     ('core/sdk_installer/own', 'core/sdk_installer/own'),
     # Offline game plugin fallback, filled by tools/fetch_sdk_bundle.py (release.yml).

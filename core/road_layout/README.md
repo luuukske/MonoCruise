@@ -235,6 +235,53 @@ exactly as a full scan finds it, ties and a non-finite sample included. The bran
 trust is walked once along the rising samples instead of rescanned per sample.
 Both are bit-identical on 40,905 replayed ACC frames (2026-11-23).
 
+## Learned lookahead for ACC (`learned_path.py`)
+
+ACC's map path follows the scene lookahead's predicted ego path (below), behind
+`Settings.acc_scene_lookahead` (config only, on by default; Lukas drove the AEB side on
+2026-12-14 and asked for it in ACC too). The network runs once, in AEB's thread
+(`core/aeb/learned_paths.py`), which publishes ego's smoothed path as an `EgoPrediction`; ACC reads
+that same prediction through the registry, so AEB's road path and ACC's lookahead are one path.
+`apply_prediction` puts a spline through its points, seen from ACC's own frame, in the map path's
+place and keeps the map path's trust: trusted out to 150 m, an earlier model locked more adjacent
+cars in bends.
+
+- No AEB thread, no route, under 3 m/s (AEB runs no prediction), over 120 km/h (never trained),
+  a prediction more than 0.3 s from ACC's frame, or any failure: the map path, unchanged.
+- AEB's thread runs the network when either `learned_path_enabled` (AEB) or this switch is on.
+- Off, ACC never reads it and is bit-identical (`tests/acc/test_learned_lookahead.py`).
+
+ACC's tracker on 600 held-out map clips (2026-12-14, locked share; map path -> scene path):
+in-lane moving leads 88.4 -> 89.0 % on straights and 43.7 -> 45.6 % in sharp bends and turns,
+stopped leads 34.7 -> 36.0 % on straights and 10.7 -> 15.5 % in 15 to 30 degree bends; moving cars
+in the next lane 9.2 -> 7.6 % on straights, 2.0 -> 2.2 % in sharp bends. It matched or beat the
+earlier ACC-only model (iteration 2, which it replaced) in nearly every class, though that model was
+scored on clips it had trained on.
+
+As AEB's plain ego arc a learned path lost 236 of 2461 braking positives (2026-12-13): AEB reads it in
+the road path's slot only (core/aeb/README.md, Learned paths).
+
+## Scene lookahead (`scene_lookahead.py`)
+
+Iteration 4 of the learned lookahead, used by AEB's road path (core/aeb/README.md, "Learned paths")
+and ACC's lookahead (above). An attention network (3 layers, 256 wide, 4 heads, 3.1 M weights
+stored as float16, 5.7 MB) over 22 tokens: the subject, five lane slots, the eight nearest
+vehicles, three alternative routes and five history steps (0.5 to 2.5 s back). It gives K = 6
+candidate paths at the ten distances in `D`, as offsets from the reference (the map path where
+it reaches, else the subject's arc), each with a probability. Inputs are built exactly as in
+training (`features`, `scene`, `MotionTrack.history`, `route_summary`, `drive_side`): change one
+only together with a retrain. The numpy forward pass matches torch within 0.2 m (float16 weights).
+
+Trained locally on every vehicle in the clip store with left-right mirroring (UK drive side
+learned from which side the oncoming lanes are on); excluded: trucks over 120 km/h, cars over
+150 km/h, reversing, lag catch-ups. On held-out clips its top path is more than 1 m off the
+driven line at 60 m in about 31 % of samples; weakest under 30 km/h, choosing a branch before a
+junction, and long range without a map.
+
+`PathSmoother` tracks candidates across runs (probability smoothed over 0.4 s, a switch needs a
+10-point lead, the shape eases over 0.15 s). `curvature_profile` turns a path into BentPath
+breakpoints.
+
 ## Other vehicles (`target_path.py`)
 
 The same router and path, one per tracked vehicle, fed its own positions,

@@ -193,6 +193,12 @@ def run_headless(clip: Clip, cal: AEBCalibration = _CAL_DEFAULT,
             map_snap = map_provider(ego, vehicles, tk.t_mono)
             t._read_map_snapshot = lambda m=map_snap: m
         t._read_max_brake_ms2 = lambda mb=tk.consumed.max_brake_ms2: mb
+        t._read_lookahead_inputs = (
+            lambda e=ego, c=tk.consumed: (
+                bool(e.blinkerLeft), bool(e.blinkerRight), float(c.gasval), float(c.brakeval),
+                int(e.trailer_count or 0), float(e.estimated_total_mass_kg or 0.0),
+            )
+        )
         t._read_user_braking = (
             lambda c=tk.consumed: _user_braking_from_sources(
                 c.brakeval, c.opdbrakeval, c.program_brake,

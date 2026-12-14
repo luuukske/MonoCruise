@@ -1264,6 +1264,49 @@ to +5 ms. Without a map, or with `road_bend_enabled`
 off, there is no road path and AEB is bit-identical. Replays rebuild the map
 with `tools/map_replay.py`; `tools/map_aeb_ab.py` runs the A/B.
 
+### Learned paths
+
+`core/aeb/learned_paths.py`, on by default (`learned_path_enabled`, Lukas 2026-12-13; confirmed in
+game by Lukas 2026-12-14). Map only: without a route nothing runs and AEB is bit-identical.
+The same smoothed ego path is ACC's lookahead: AEB's thread publishes it as `ego_prediction`
+(read whole, never changed in place) and runs the network when either this switch or ACC's
+`acc_scene_lookahead` is on (core/road_layout/README.md, Learned lookahead for ACC).
+
+1. **Ego.** The scene lookahead (`core/road_layout/scene_lookahead.py`) predicts ego's path from
+   its motion, blinkers, pedals, its route and branches and the eight nearest vehicles. Its most
+   likely candidate, smoothed over time (a candidate is kept until another is 10 points more
+   likely, the path eases over 0.15 s), takes the road path's slot whenever there is a route and
+   ego moves at 3 m/s or more. The road path's rules are unchanged: it only adds targets that sit
+   in ego's lane along it (`road_ahead_in_lane`), and target follow reads it as one of ego's paths.
+   `bend_ego` still runs for the lane frame it sets. The path becomes a curvature profile
+   (constant per 5 m, exact heading at each step), leaving ego on its own curvature.
+2. **Lane changers** (`learned_target_paths`, off: see the corpus run below). Up to `learned_target_max` (2) movers with ego (within 30 degrees, 100 m ahead,
+   20 m behind, 12 m aside), with a route, moving across their own lane at
+   `learned_target_lat_ms` (0.5 m/s) or more in the last `learned_target_hold_s` (1 s), run along
+   the predicted path's shape: their arcs (tractor and trailers) are bent with it, speed and
+   acceleration stay their own. Never a latched or crash-confirmed body, and never a mover heading
+   for ego's side faster than `learned_target_toward_max_ms` (1 m/s, by its heading against its
+   lane or its offset rate): there the network and its smoothing trailed a swerve into ego's lane
+   and braked 0.23 s later (`test_a_truck_that_leaves_its_lane_for_egos_is_braked_for_as_it_leaves`).
+3. **Cost.** The network runs at most every 0.05 s, for ego and the picked movers in one batch
+   (about 2.5 ms a subject); between runs the paths ride along with the vehicles. Replayed AEB
+   ticks cost about 1 to 4 ms more.
+
+The review tool's map overlay (`clip_replay._bend_snapshot`) and the live debug window draw the
+learned path in the road path's place.
+
+Map corpus run (2026-12-13, 4356 labelled clips with a map, off against on; flat corpus cost):
+
+| | Off | Ego path only | Ego path and lane changers |
+|---|---|---|---|
+| Cost | 1207 | 1213 | 1220 |
+| False-brake clips braking | 321 | 321 (2 cleared, 2 added) | 319 (9 cleared, 7 added) |
+| Positives braking in window | 2234 | 2238 (6 won, 2 lost, none sev 5) | 2232 (11 won, 13 lost) |
+| Positives earlier / later | | 61 / 33 | 81 / 68 |
+
+The lane changers' shape lost `68ca7d28` and `2d4d8028` (both sev 5): it stays off. The ego path
+braked `97d98128` (sev 5) 1.0 s and `c0f9f43f` (sev 5) 0.3 s later, and 15 sev-4/5 positives earlier.
+
 ### Map lane rules: lane track, lane clear, lane keep
 
 The road path above only adds braking. These rules let the map's lanes give a
@@ -1417,6 +1460,11 @@ is the tipping point and the rule stands down. A stopped body is then clear
 ego's half width from the lane ego settles in, or on the side ego leaves, past
 where ego is now, after ego's turn back toward it over the time to reach it (lane
 keep's excursion; `1d7eb731` swerved back at 5 m/s^2 toward the rig it was leaving).
+That turn is ego's against its lane, so where the lane itself turns away from the side
+ego leaves, the part that is only the lane's turn does not count
+(`lane_change_excuse_lane_turn`, 2026-12-12): ego cutting an S bend onto a branch read
+3.4 m/s^2 back toward parked rigs it was leaving and braked (`fab094c2`). Ego's own turn
+toward that side, and any lane turning toward it, still count whole.
 It feeds the same hold and the same `OutOfLaneParallelFilter` drop as lane clear.
 A body in the lane ego moves to is never clear, which is what the four true
 positives above need.
