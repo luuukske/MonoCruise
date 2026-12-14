@@ -254,3 +254,34 @@ def test_accel_profile_round_trips_and_rejects_junk(cfg):
     _write(primary, {"cc_accel_profile": "ludicrous"})
     Settings.load()
     assert Settings.cc_accel_profile == "Normal"
+
+
+def test_corner_style_round_trips_and_a_junk_one_takes_the_accel_style(cfg):
+    primary, _ = cfg
+    _write(primary, {"cc_accel_profile": "Sport", "cc_corner_style": "bus"})
+    Settings.load()
+    assert (Settings.cc_accel_profile, Settings.cc_corner_style) == ("Sport", "Bus")
+
+    _write(primary, {"cc_accel_profile": "Sport", "cc_corner_style": "ludicrous"})
+    Settings.load()
+    assert Settings.cc_corner_style == "Sport"
+
+
+def test_a_config_without_a_corner_style_starts_on_its_accel_style_and_keeps_it(cfg):
+    primary, _ = cfg
+    _write(primary, {"cc_accel_profile": "Efficiency"})
+    Settings.load()
+    assert Settings.cc_corner_style == "Slow"
+    assert json.loads(primary.read_text(encoding="utf-8"))["cc_corner_style"] == "Slow"
+
+    Settings.instance().cc_accel_profile = "Sport"
+    Settings.save(force=True)
+    Settings.load()
+    assert (Settings.cc_accel_profile, Settings.cc_corner_style) == ("Sport", "Slow")
+
+
+def test_a_corner_style_saved_as_efficiency_loads_as_slow(cfg):
+    primary, _ = cfg
+    _write(primary, {"cc_accel_profile": "Sport", "cc_corner_style": "Efficiency"})
+    Settings.load()
+    assert Settings.cc_corner_style == "Slow"

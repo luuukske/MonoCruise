@@ -15,6 +15,7 @@ from core.settings import Settings
 from .accel_envelope import resolve_profile
 from .base import LongCtx, LongitudinalController, LongOutput
 from .corner_speed import CornerCommand, CornerPlanner
+from .corner_style import resolve_corner_style, with_corner_style
 
 logger = logging.getLogger(__name__)
 
@@ -71,8 +72,10 @@ class AdaptiveCruiseController(LongitudinalController):
                 self._corner_planner.reset()
                 demand = None
             else:
+                accel = resolve_profile(Settings.cc_accel_profile)
+                style = resolve_corner_style(getattr(Settings, "cc_corner_style", None), accel)
                 demand = self._corner_planner.accel_cap(
-                    snap.route, ctx.speed_ms, resolve_profile(Settings.cc_accel_profile),
+                    snap.route, ctx.speed_ms, with_corner_style(accel, style),
                     Settings.cc_accel_min_ms2, ctx.dt, ctx.now - snap.t_mono,
                 )
             return self._corner_command.step(demand, cruise_bid, ctx.dt, 2.0 * Settings.cc_accel_min_ms2)

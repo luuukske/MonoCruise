@@ -294,12 +294,27 @@ from its tip (up to 250 m), and past the route's end only the branches voted, so
 every junction whose side roads all bend there braked for a bend straight on
 never had (2026-12-09).
 
-**Limits and plan.** Each profile sets the lateral accel it drives bends at
-(`corner_lat_ms2`: Efficiency 4.6, Normal 5.5, Sport 6.3 m/s^2, on the cut line) and its planned
-brake into them (`corner_brake_share` of `cc_accel_min_ms2`: 60, 80, 100 %).
+**Limits and plan.** The cornering style (`cc_corner_style`, `corner_style.py`, its
+own dropdown under the ACC checkbox) sets the lateral accel bends are driven at
+(Bus 2.0, Slow 4.6, Normal 5.5, Sport 6.3 m/s^2, on the cut line, listed slowest first) and the
+planned brake into them (`brake_share` of `cc_accel_min_ms2`: 50, 60, 80, 100 %). Slow is the
+Efficiency acceleration profile's bend values under the name that fits the dropdown; a saved
+"Efficiency" still loads as Slow.
 The plan brakes into every limit at that decel and climbs out of it at the
-profile's own comfort accel (0.5 to 1.5 m/s^2), so between bends it speeds up
+acceleration profile's comfort accel (0.5 to 1.5 m/s^2), so between bends it speeds up
 and brakes late, the way a driver does.
+
+**Cornering style is not the acceleration style** (Lukas, 2026-12-14). The two bend
+values come from `cc_corner_style` and never from `cc_accel_profile`; the climb out of a
+bend stays on the acceleration profile because that is the accel ego will actually have.
+`with_corner_style` swaps only those two fields on the profile, so a style equal to the
+acceleration style plans bit-identically to before the dropdown, and a config without the
+key starts on its acceleration style (nobody's bends changed). Bus is for the Coaches DLC,
+whose passengers react to lateral and braking force. SCS publishes no limit (preview blog,
+2026) and the DLC's G-force indicator shows one in game: 2.0 m/s^2 is a conservative transit
+estimate, not a measurement, so replace `BUS` with the indicator's limit once read. On the
+winding test road a Bus at 80 km/h holds 1.99 m/s^2 and brakes up to 1.1 m/s^2; a bend seen
+late still gets the constant decel that meets it (above), up to twice the cruise decel.
 
 **Command.** The demand follows the plan: the constant accel that meets it at
 every point of a 2 s preview, measured from 0.5 s ahead for brake response,

@@ -14,7 +14,7 @@ renames it to the released version and starts a fresh `[Unreleased]` above it.
 **USE V1.2 EARLY PREVIEWS WITH CARE!**
 
 ### Added
-- **ACC slows down for bends.** With map data, ACC spreads braking over the approach, holds a steady speed through the bend for your selected profile and speeds back up on the straights between bends. Short bends are taken at the speed you would drive them cutting the corner.
+- **ACC slows down for bends.** With map data, ACC spreads braking over the approach, holds a steady speed through the bend and speeds back up on the straights between bends, taking short bends at the speed you would drive them cutting the corner. A Corner speed style setting under ACC, separate from the acceleration style, sets how fast it takes them: Bus (for the Coaches DLC), Slow, Normal or Sport.
 - **Better path prediction through lane changes, exits and roundabouts**: with map data, ACC and AEB now predict where you are driving from your steering, blinkers, the road ahead and nearby traffic instead of following the map lane alone, so ACC keeps to the right vehicle and AEB looks where you are actually going.
 
 ### Changed

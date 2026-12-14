@@ -243,6 +243,8 @@ class Settings(metaclass=_SingletonMeta):
     acc_gap_level: int = 3  # 1=closest, 4=farthest. Drives ACC headway and cc_panel lines.
     # Acceleration style: shapes how hard CC/ACC pull at a given speed.
     cc_accel_profile: str = "Normal"
+    # Cornering style for ACC's bend speed. A config without it starts on the acceleration style.
+    cc_corner_style: str = "Normal"
     long_increments: int = 1
     short_increments: int = 5
     long_press_reset: bool = True
@@ -335,6 +337,16 @@ class Settings(metaclass=_SingletonMeta):
                     return label
         _log.warning("invalid cc_accel_profile %r; falling back to 'Normal'", value)
         return "Normal"
+
+    @staticmethod
+    def _normalize_corner_style(value: object, accel_profile: str) -> str:
+        from core.longitudinal.corner_style import corner_label
+
+        label = corner_label(value)
+        if label is None:
+            label = corner_label(accel_profile) or "Normal"
+            _log.warning("invalid cc_corner_style %r; falling back to %r", value, label)
+        return label
 
     def _adopt_legacy_usage_seconds(self, data: dict) -> None:
         """Fold a pre-minute usage_seconds value into usage_minutes. Once."""
@@ -473,6 +485,8 @@ class Settings(metaclass=_SingletonMeta):
                             v = 0
                     elif k == "cc_accel_profile":
                         v = self._normalize_accel_profile(v)
+                    elif k == "cc_corner_style":
+                        v = self._normalize_corner_style(v, self.cc_accel_profile)
                     elif k == "cc_accel_max_ms2":
                         try:
                             fv = float(v)
@@ -501,6 +515,10 @@ class Settings(metaclass=_SingletonMeta):
                             v = cls._dataclass_field_default(f)
                             remapped_legacy_rolling = True
                     setattr(self, k, v)
+                elif k == "cc_corner_style":
+                    from core.longitudinal.corner_style import corner_label
+
+                    setattr(self, k, corner_label(self.cc_accel_profile) or "Normal")
                 else:
                     f = self.__dataclass_fields__[k]
                     setattr(self, k, cls._dataclass_field_default(f))

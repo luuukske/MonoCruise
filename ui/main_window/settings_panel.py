@@ -30,6 +30,7 @@ from core.aeb import warning_sounds
 from core.aeb.warning_player import WarningTest
 from core.input_bindings import binding_display_name, migrate_binding, resolve_held
 from core.longitudinal.accel_envelope import PROFILE_LABELS, resolve_profile
+from core.longitudinal.corner_style import CORNER_LABELS, resolve_corner_style
 from core.speed_units import (
     display_from_kmh,
     global_limit_bounds,
@@ -798,6 +799,18 @@ class SettingsPanel(QWidget):
         self._acc_gap_row = r_gap
         self._set_row_visible(r_gap, bool(s.acc_enabled))
 
+        # How fast and how firmly ACC takes mapped bends, apart from the acceleration style.
+        r_corner = self._r(0)
+        new_label(p, r_corner, 0, "  Corner speed style:")
+        self.opt_corner_style = new_optionmenu(
+            p, self._r(), 1,
+            values=list(CORNER_LABELS),
+            default=self._corner_style_label(s),
+            callback=lambda v: self._set("cc_corner_style", v),
+        )
+        self._acc_corner_row = r_corner
+        self._set_row_visible(r_corner, bool(s.acc_enabled))
+
         # AEB (BETA)
         r_aeb = self._r()
         new_label(p, r_aeb, 0, "Emergency Braking:")
@@ -1254,13 +1267,19 @@ class SettingsPanel(QWidget):
                     self.chk_acc.setChecked(True),
                     self.chk_acc.blockSignals(False),
                     self._set("acc_enabled", True),
-                    # Only on confirm: declining must not leave the gap row behind.
+                    # Only on confirm: declining must not leave the ACC rows behind.
                     self._set_row_visible(self._acc_gap_row, True),
+                    self._set_row_visible(self._acc_corner_row, True),
                 ),
             )
         else:
             self._set("acc_enabled", False)
             self._set_row_visible(self._acc_gap_row, False)
+            self._set_row_visible(self._acc_corner_row, False)
+
+    @staticmethod
+    def _corner_style_label(s: Any) -> str:
+        return resolve_corner_style(s.cc_corner_style, resolve_profile(s.cc_accel_profile)).label
 
     def _on_aeb_toggled(self, checked: bool) -> None:
         if checked:
@@ -1729,6 +1748,11 @@ class SettingsPanel(QWidget):
         self.opt_acc_gap.setCurrentText(self._gap_level_label(s.acc_gap_level))
         self.opt_acc_gap.blockSignals(False)
         self._set_row_visible(self._acc_gap_row, bool(s.acc_enabled))
+
+        self.opt_corner_style.blockSignals(True)
+        self.opt_corner_style.setCurrentText(self._corner_style_label(s))
+        self.opt_corner_style.blockSignals(False)
+        self._set_row_visible(self._acc_corner_row, bool(s.acc_enabled))
 
         self.chk_aeb.blockSignals(True)
         self.chk_aeb.setChecked(s.AEB_enabled)
