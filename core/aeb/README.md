@@ -4367,8 +4367,8 @@ note) and one envelope: delay, rise, hold, fade.
 - **Brake layer**, slots 2 to 5 of the same bar: four pings at 1744 Hz. Each starts 12 ms
   before its slot, rises in 3 ms, holds 24 ms and fades in 20 ms. A 443 Hz tone holds the
   pause, from late in slot 3 until it has faded before the bar ends. Slots 0 and 1 are
-  silent. The fade is early so little of the tone wraps into the next bar: the layer is
-  switched on in that gap, and a tone still ringing there would click. The recording also
+  silent. The tone and the last ping still ring a little past the bar end and wrap into
+  the bar's opening (about 0.026 at the end, 80 ms of tail), see the swap bars below. The recording also
   has a broadband tick near 150 ms, and smaller ones later in the bar. Those ticks do not
   repeat from bar to bar (pairwise correlation about 0 across the steady brake bars), so
   they are the truck's brakes in the video, not the warning, and they are not synthesized.
@@ -4389,10 +4389,19 @@ The brake layer is not a second clip. A second `pygame` sound starts on the next
 buffer, which on Windows is long enough to put the brake beeps off the foundation's
 beat. `render_with_brake` adds the layer onto the foundation's own samples, and the
 player queues that bar on the same channel. While a bar plays, a change in braking
-replaces the queued bar, so the swap is the bar boundary. The brake layer is silent
-there (`brake_gate_s`, the opening of the bar, and the pause at the end), so the swap
-does not click. A brake that begins during a bar is heard from the next one. A brake
-with no preceding warn starts on the mixed bar. `thread.py` passes `braking=aeb_brake`
+replaces the queued bar, so the swap is the bar boundary. A brake that begins during a
+bar is heard from the next one.
+
+The wrapped ring is what made a swap click: a brake bar ends mid-ring, and the bar after
+it was rendered without that ring (a cut), or started with a ring that no bar had struck
+(brake after plain). `_swap_kind` therefore queues a swap bar wherever braking changes:
+`brake_in` (foundation plus only the layer's freshly struck notes), `plain_tail`
+(foundation plus the wrapped ring, which decays on) and `tail` (the ring alone, 2 ms
+fade, closes a warning that ends in braking). They are the same samples as the bars
+they replace, split by `_render_layer(part=...)`, so the loop and braking-to-braking
+bars are unchanged (`tests/aeb/test_warning_sounds.py`). A bar cannot fade at its own
+end, because the bar after it is not known when it is queued: the ring is finished in
+the next bar instead. A brake with no preceding warn starts on `brake_in`. `thread.py` passes `braking=aeb_brake`
 to `start_warning` each tick the cue holds.
 
 ### Scania: one pattern

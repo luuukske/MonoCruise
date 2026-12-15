@@ -12,9 +12,9 @@ from .accel_envelope import AccelProfile, shape_ceiling_ms2
 _STATION_M = 2.5
 # Curvature is the least-squares slope of the lane's heading over +-17.5 m of stations.
 _ARM_STATIONS = 7
-# Drivers cut bends: 0.9 m, under half the 2 m a 4.5 m lane leaves beside a truck, over windows
+# Drivers cut bends: 0.7 m, well under half the 2 m a 4.5 m lane leaves beside a truck, over windows
 # up to +-30 m. Sweepers flatter than _CUT_FROM_KAPPA run at open speed and skip the search.
-_CUT_M = 0.9
+_CUT_M = 0.7
 _CUT_STATIONS = 12
 _CUT_FROM_KAPPA = 1.0 / 600.0
 _OPEN_MS = 45.0

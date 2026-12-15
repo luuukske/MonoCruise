@@ -364,9 +364,13 @@ def _note_shape(p: Partial, rate: int) -> tuple[int, list[float]]:
 
 
 def _render_layer(parts: tuple[Partial, ...], n: int, rate: int,
-                  starts_s: tuple[float, ...] = ()) -> list[float]:
+                  starts_s: tuple[float, ...] = (), part: str = "all") -> list[float]:
     """One layer of a bar. Notes wrap past the bar end and each frequency fits whole
-    cycles into the bar, so the loop has neither a gap nor a phase jump."""
+    cycles into the bar, so the loop has neither a gap nor a phase jump.
+
+    ``part`` keeps only the ring wrapped from the previous bar ("wrapped"), only the
+    notes struck in this bar ("fresh"), or both.
+    """
     out = [0.0] * n
     for p in parts:
         onset, shape = _note_shape(p, rate)
@@ -380,7 +384,10 @@ def _render_layer(parts: tuple[Partial, ...], n: int, rate: int,
             else:
                 start = int(round(slot * n / len(p.slots_db))) + onset
             for j, v in enumerate(shape):
-                env[(start + j) % n] += amp * v
+                idx = start + j
+                if (part == "wrapped") != (idx >= n) and part != "all":
+                    continue
+                env[idx % n] += amp * v
         w = 2.0 * math.pi * max(1, round(p.freq_hz * n / rate)) / n
         for i, e in enumerate(env):
             out[i] += e * math.sin(w * i)
@@ -388,16 +395,21 @@ def _render_layer(parts: tuple[Partial, ...], n: int, rate: int,
 
 
 @lru_cache(maxsize=8)
-def _render_bar(sound: WarningSound, rate: int) -> tuple[list[float], list[float]]:
-    """The foundation and brake layers, scaled so the foundation's peak is ``gain``.
+def _render_bar(sound: WarningSound,
+                rate: int) -> tuple[list[float], list[float], list[float], list[float]]:
+    """The foundation, the brake layer, and the brake layer's wrapped and fresh parts.
 
-    The brake layer uses that same scale, so braking does not change the foundation.
+    Scaled so the foundation's peak is ``gain``; the brake layer uses that same scale,
+    so braking does not change the foundation. Wrapped plus fresh is the brake layer.
     """
     n = int(round(sound.bar_s * rate))
     base = _render_layer(sound.bar, n, rate, sound.slot_starts_s)
     brake = _render_layer(sound.brake_bar, n, rate, sound.slot_starts_s)
+    head = _render_layer(sound.brake_bar, n, rate, sound.slot_starts_s, "wrapped")
+    fresh = _render_layer(sound.brake_bar, n, rate, sound.slot_starts_s, "fresh")
     k = sound.gain / (max(abs(v) for v in base) or 1.0)
-    return [v * k for v in base], [v * k for v in brake]
+    return ([v * k for v in base], [v * k for v in brake],
+            [v * k for v in head], [v * k for v in fresh])
 
 
 def _pcm(mono: list[float], channels: int) -> bytes:
@@ -419,8 +431,39 @@ def render_with_brake(sound: WarningSound, rate: int = 44100, channels: int = 2)
     """One bar with the brake layer added on the foundation's own samples."""
     if not sound.layered:
         raise ValueError(f"{sound.label} has no brake layer")
-    base, brake = _render_bar(sound, rate)
+    base, brake = _render_bar(sound, rate)[:2]
     return _pcm([a + b for a, b in zip(base, brake)], channels)
+
+
+# Bars queued where braking starts or ends, so the brake layer's ring is never cut or
+# started mid-decay (README section 17).
+SWAP_BARS = ("brake_in", "plain_tail", "tail")
+_TAIL_FADE_S = 0.002
+
+
+def render_swap(sound: WarningSound, kind: str, rate: int = 44100, channels: int = 2) -> bytes:
+    """A bar for a braking swap.
+
+    ``brake_in``: braking starts, so the layer's ring from a bar that never played is
+    left out. ``plain_tail``: braking ends, so the ring of the last brake bar decays on
+    under the foundation. ``tail``: the same ring alone, closing the warning.
+    """
+    if not sound.layered:
+        raise ValueError(f"{sound.label} has no brake layer")
+    base, _brake, head, fresh = _render_bar(sound, rate)
+    if kind == "brake_in":
+        mono = [a + b for a, b in zip(base, fresh)]
+    elif kind == "plain_tail":
+        mono = [a + b for a, b in zip(base, head)]
+    elif kind == "tail":
+        end = max((i for i, v in enumerate(head) if abs(v) > 1e-6), default=0) + 1
+        mono = head[:end]
+        fade = min(end, max(1, int(round(_TAIL_FADE_S * rate))))
+        for i in range(fade):
+            mono[end - fade + i] *= 1.0 - (i + 1) / fade
+    else:
+        raise ValueError(f"unknown swap bar {kind!r}")
+    return _pcm(mono, channels)
 
 
 @lru_cache(maxsize=16)
@@ -473,3 +516,14 @@ def load_mixed(sound: WarningSound, mixer_init: tuple[int, int, int]):
     if not sound.layered or fmt != -16:
         return None
     return pygame.mixer.Sound(buffer=render_with_brake(sound, rate, channels))
+
+
+def load_swaps(sound: WarningSound, mixer_init: tuple[int, int, int]) -> dict:
+    """The braking swap bars of a layered sound by kind, empty when the mixer cannot play them."""
+    import pygame
+
+    rate, fmt, channels = mixer_init
+    if not sound.layered or fmt != -16:
+        return {}
+    return {k: pygame.mixer.Sound(buffer=render_swap(sound, k, rate, channels))
+            for k in SWAP_BARS}

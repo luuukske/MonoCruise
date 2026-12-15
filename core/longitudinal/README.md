@@ -270,14 +270,16 @@ distance clears the grid.
 
 **Corner cutting.** Drivers cut bends, and a short bend is driven on a much
 wider radius than its lane. The estimate: the driver's line is the lane averaged
-over the widest window (35 to 60 m) whose average stays within 0.9 m of the lane
+over the widest window (35 to 60 m) whose average stays within 0.7 m of the lane
 at that station, and its curvature is the heading the lane turns over that window.
-0.9 m is under half the 2 m a 4.5 m ETS2 lane leaves beside a 2.5 m truck (Lukas,
-2026-12-01, down from 1.5 m). A station takes the lower of that and the plain fit,
+0.7 m is well under half the 2 m a 4.5 m ETS2 lane leaves beside a 2.5 m truck (Lukas,
+2026-12-14 for every style, down from 0.9 m on 2026-12-01 and 1.5 m before). A station
+takes the lower of that and the plain fit,
 so cutting never makes a bend tighter, and it stays below the racing line with the
 same swing (`R + w/2 * cot^2(turn/4)` for a swing `w`). The gain is on shallow
-bends: 10 degrees of 60 m reads 258 m (147 m plain fit), 20 degrees of 60 m 100 m
-(80 m), a 10 degree kink about 130 km/h on Normal. Bends of 30 degrees or more and
+bends: 10 degrees of 60 m reads 201 m (147 m plain fit), 20 degrees of 60 m gets no
+cut (80 m), a 10 degree kink reads its plain fit, about 100 km/h on Normal (at 0.9 m:
+258 m, 100 m and 130 km/h). Bends of 30 degrees or more and
 tight short ones keep the plain fit, and a long bend its own radius. Only windows that fit both ways count, so a station is
 published once 30 m of lane lies beyond it: a cut that grew as more lane came into
 view would brake for a bend at the horizon, then let go. The search skips
@@ -296,7 +298,7 @@ never had (2026-12-09).
 
 **Limits and plan.** The cornering style (`cc_corner_style`, `corner_style.py`, its
 own dropdown under the ACC checkbox) sets the lateral accel bends are driven at
-(Bus 2.0, Slow 4.6, Normal 5.5, Sport 6.3 m/s^2, on the cut line, listed slowest first) and the
+(Bus 1.7, Slow 4.6, Normal 5.5, Sport 6.3 m/s^2, on the cut line, listed slowest first) and the
 planned brake into them (`brake_share` of `cc_accel_min_ms2`: 50, 60, 80, 100 %). Slow is the
 Efficiency acceleration profile's bend values under the name that fits the dropdown; a saved
 "Efficiency" still loads as Slow.
@@ -311,10 +313,11 @@ bend stays on the acceleration profile because that is the accel ego will actual
 acceleration style plans bit-identically to before the dropdown, and a config without the
 key starts on its acceleration style (nobody's bends changed). Bus is for the Coaches DLC,
 whose passengers react to lateral and braking force. SCS publishes no limit (preview blog,
-2026) and the DLC's G-force indicator shows one in game: 2.0 m/s^2 is a conservative transit
-estimate, not a measurement, so replace `BUS` with the indicator's limit once read. On the
-winding test road a Bus at 80 km/h holds 1.99 m/s^2 and brakes up to 1.1 m/s^2; a bend seen
-late still gets the constant decel that meets it (above), up to twice the cruise decel.
+2026) and the DLC's G-force indicator shows one in game: 1.7 m/s^2 is Lukas's own value
+(2026-12-14), not read from the game. On the winding test road a Bus at 80 km/h holds
+1.69 m/s^2 and brakes up to 1.15 m/s^2 (1.75 at 90 km/h); a bend seen late still gets
+the constant decel that meets it (above), up to twice the cruise decel. At the 0.7 m cut a
+10 degree kink reads 147 m, which a Bus takes at 57 km/h.
 
 **Command.** The demand follows the plan: the constant accel that meets it at
 every point of a 2 s preview, measured from 0.5 s ahead for brake response,
@@ -347,5 +350,7 @@ braking still takes the lower command on the same tick.
 
 `tests/longitudinal/test_corner_speed.py` drives closed loops through winding,
 tightening and jittered roads and pins the jerk limit and the number of command
-swings; do not trade those for speed. Their lateral accel is measured on the
+swings; do not trade those for speed. The jittered road (0.2 m of map noise) allows 6 swings,
+raised from 4 with the 0.7 m cut (Lukas, 2026-12-14): the count is seed-sensitive and the
+0.9 m cut already gave 6 on half the seeds. Their lateral accel is measured on the
 cut line, and the cut is pinned between the plain radius and the racing line.

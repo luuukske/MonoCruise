@@ -73,7 +73,7 @@ def _driven_radius(pts):
     return 1.0 / max(_station_curvature(pts, 0.0)[0].values())
 
 
-@pytest.mark.parametrize(("radius", "degrees", "gain"), [(60, 20, 1.5), (100, 20, 1.1), (60, 10, 4.0), (100, 10, 2.5)])
+@pytest.mark.parametrize(("radius", "degrees", "gain"), [(60, 20, 1.3), (100, 20, 1.0), (60, 10, 3.3), (100, 10, 2.5)])
 def test_a_short_bend_is_cut_like_a_driver_but_never_past_the_racing_line(radius, degrees, gain):
     # The racing line from the outer edge to the inner edge at the apex is the widest a cut can be.
     racing = radius + 0.5 * _CUT_M / math.tan(math.radians(degrees) / 4.0) ** 2
@@ -88,7 +88,7 @@ def test_a_long_bend_is_driven_at_its_own_radius(radius):
 def test_a_ten_degree_kink_does_not_slow_a_truck():
     kink = [(float(s), 0.0) for s in range(101)] + [
         (100.0 + s * math.cos(0.17), s * math.sin(0.17)) for s in range(1, 151)]
-    assert _driven_radius(kink) > (110 / 3.6) ** 2 / NORMAL.corner_lat_ms2
+    assert _driven_radius(kink) > (100 / 3.6) ** 2 / NORMAL.corner_lat_ms2
 
 
 def test_no_route_is_no_data_and_an_open_road_is_inf():
@@ -315,7 +315,7 @@ _TIGHTENING = [(300, 0, 0), (40, 0, 1 / 200), (100, 1 / 200, 1 / 200), (30, 1 / 
 
 
 @pytest.mark.parametrize(("segments", "jitter_m", "max_swings"),
-                         [(_WINDING, 0.0, 2), (_TIGHTENING, 0.0, 2), (_WINDING, 0.2, 4)])
+                         [(_WINDING, 0.0, 2), (_TIGHTENING, 0.0, 2), (_WINDING, 0.2, 6)])
 def test_curvature_changes_do_not_swing_the_throttle(segments, jitter_m, max_swings):
     commands, lateral, dt, _ = _drive(segments, jitter_m=jitter_m)
     jerk = max(abs(b - a) for a, b in zip(commands, commands[1:])) / dt

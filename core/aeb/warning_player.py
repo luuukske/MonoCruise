@@ -37,6 +37,25 @@ def _next_bar_kind(braking: bool, playing: int, stop_cycles: int | None) -> str:
     return "brake" if braking else "plain"
 
 
+_BRAKE_BARS = ("brake", "brake_in")
+
+
+def _swap_kind(kind: str, playing: str | None) -> str:
+    """The bar to queue for ``kind`` after the bar ``playing``.
+
+    A change in braking gets a swap bar, so the brake layer's ring is neither cut nor
+    started mid-decay.
+    """
+    brake_before = playing in _BRAKE_BARS
+    if kind == "brake" and not brake_before:
+        return "brake_in"
+    if kind == "plain" and brake_before:
+        return "plain_tail"
+    if kind == "silence" and brake_before:
+        return "tail"
+    return kind
+
+
 def _stop_fade_ms(cycle_index: int, stop_cycles: int, phase: float,
                   cycle: float, closing: float) -> int | None:
     """Fade length once the last cycle is in its closing silence, else None.
@@ -87,6 +106,8 @@ class WarningPlayer:
         self._loaded: dict[str, object] = {}
         # Brake mixed onto the foundation, so the two share one timeline.
         self._mixed_loaded: dict[str, object] = {}
+        self._swap_loaded: dict[str, dict] = {}
+        self._swaps: dict = {}
         self._mixed_sound = None
         self._brake_sound = None
         self._silence = None
@@ -112,6 +133,7 @@ class WarningPlayer:
                 self._loaded[style.label] = warning_sounds.load(style, init)
                 if style.layered:
                     self._mixed_loaded[style.label] = warning_sounds.load_mixed(style, init)
+                    self._swap_loaded[style.label] = warning_sounds.load_swaps(style, init)
             self._silence = _silence_sound(init)
         except Exception as exc:
             logger.error("AEB sound init failed (%s): sound disabled", exc)
@@ -127,14 +149,18 @@ class WarningPlayer:
         if sound is None:
             return
         mixed = getattr(self, "_mixed_loaded", {}).get(style.label)
+        swaps = getattr(self, "_swap_loaded", {}).get(style.label, {})
         try:
             sound.set_volume(volume)
             if mixed is not None:
                 mixed.set_volume(volume)
+            for swap in swaps.values():
+                swap.set_volume(volume)
         except Exception:
             logger.debug("AEB sound: set_volume failed", exc_info=True)
         self._sound = sound
         self._mixed_sound = mixed
+        self._swaps = swaps
         self._brake_sound = None
         self._style = style
         self._stop_extra_replays = style.stop_extra_cycles
@@ -295,21 +321,25 @@ class WarningPlayer:
                 return False
 
     def _layer_sound(self, kind: str):
-        if kind == "brake" and self._mixed_sound is not None:
+        swap = getattr(self, "_swaps", {}).get(kind)
+        if swap is not None:
+            return swap
+        if kind in _BRAKE_BARS and self._mixed_sound is not None:
             return self._mixed_sound
-        if kind == "silence" and self._silence is not None:
+        if kind in ("silence", "tail") and self._silence is not None:
             return self._silence
         return self._sound
 
     def _run_synced_bars(self) -> bool:
         """One channel, one bar at a time. The brake is mixed into that bar, not a second clip."""
         with self._lock:
-            kind = _next_bar_kind(self._braking, 0, None)
+            kind = _swap_kind(_next_bar_kind(self._braking, 0, None), None)
             channel = self._layer_sound(kind).play(loops=0)
             if channel is None:
                 return True
             self._channel = channel
-            nxt = _next_bar_kind(self._braking, 1, None)
+            playing_kind = kind
+            nxt = _swap_kind(_next_bar_kind(self._braking, 1, None), playing_kind)
             channel.queue(self._layer_sound(nxt))
             self._cycles_played = 1
             queued = True
@@ -333,8 +363,9 @@ class WarningPlayer:
                 if pending is not None:
                     saw_queue = True
                 elif queued and saw_queue:
-                    if queued_kind != "silence":
+                    if queued_kind not in ("silence", "tail"):
                         self._cycles_played += 1
+                    playing_kind = queued_kind
                     queued = False
                     saw_queue = False
                 if self._state == SoundState.RUNNING:
@@ -345,11 +376,12 @@ class WarningPlayer:
                 # The closing sliver only replaces a bar already queued. Do not chain more.
                 if kind == "silence" and not queued:
                     continue
-                if not queued or kind != queued_kind:
+                variant = _swap_kind(kind, playing_kind)
+                if not queued or variant != queued_kind:
                     try:
-                        channel.queue(self._layer_sound(kind))
+                        channel.queue(self._layer_sound(variant))
                         queued = True
-                        queued_kind = kind
+                        queued_kind = variant
                         saw_queue = False
                     except Exception:
                         logger.debug("AEB sound: could not queue the next bar", exc_info=True)

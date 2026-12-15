@@ -376,6 +376,73 @@ def test_the_brake_layer_is_mixed_onto_the_foundation_samples():
     assert _next_bar_kind(True, 4, 4) == "silence"
 
 
+def _swap(kind: str, rate: int = 48000) -> list[float]:
+    return [v / 32768.0 for v in array("h", ws.render_swap(ws.VOLVO_TRUCKS, kind, rate, 1))]
+
+
+def test_the_brake_layer_ring_is_split_into_wrapped_and_fresh_parts():
+    base, brake, head, fresh = ws._render_bar(ws.VOLVO_TRUCKS, 48000)
+    assert all(abs(b - (h + f)) < 1e-9 for b, h, f in zip(brake, head, fresh))
+    assert max(abs(v) for v in head) > 0.01
+    n = len(head)
+    assert max(abs(v) for v in head[int(0.2 * n):]) < 1e-9
+
+
+def test_braking_ending_lets_the_brake_ring_decay_instead_of_cutting_it():
+    """The last brake bar ends mid-ring; the next bar has to carry that ring on."""
+    rate = 48000
+    _base, brake, _head, _fresh = ws._render_bar(ws.VOLVO_TRUCKS, rate)
+    plain = _bar(ws.VOLVO_TRUCKS, brake=False, rate=rate)
+    after = _swap("plain_tail", rate)
+    window = int(0.002 * rate)
+    ring_end = max(abs(v) for v in brake[-window:])
+    ring_start = max(abs(a - b) for a, b in zip(after[:window], plain[:window]))
+    assert ring_end > 0.01
+    assert ring_start > 0.5 * ring_end
+
+
+def test_braking_starting_leaves_out_a_ring_the_plain_bar_never_played():
+    plain = _bar(ws.VOLVO_TRUCKS, brake=False)
+    mixed = [v / 32768.0 for v in array("h", ws.render_with_brake(ws.VOLVO_TRUCKS, 48000, 1))]
+    limit = max(abs(b - a) for a, b in zip(mixed, mixed[1:]))
+    assert abs(plain[-1] - _swap("brake_in")[0]) <= limit
+    assert abs(plain[-1] - mixed[0]) <= limit
+    window = int(0.1 * len(plain))
+    assert max(abs(a - b) for a, b in zip(_swap("brake_in")[:window], plain[:window])) < 1e-4
+
+
+def test_the_closing_tail_decays_to_silence_right_after_a_brake_bar():
+    rate = 48000
+    mixed = [v / 32768.0 for v in array("h", ws.render_with_brake(ws.VOLVO_TRUCKS, rate, 1))]
+    limit = max(abs(b - a) for a, b in zip(mixed, mixed[1:]))
+    tail = _swap("tail")
+    assert abs(mixed[-1] - tail[0]) <= limit
+    assert len(tail) < 0.1 * rate and abs(tail[-1]) <= limit
+    assert max(abs(b - a) for a, b in zip(tail, tail[1:])) <= limit
+
+
+def test_swap_bars_never_clip_and_keep_the_loops_length():
+    n = len(_bar(ws.VOLVO_TRUCKS, brake=False))
+    for kind in ("brake_in", "plain_tail"):
+        x = _swap(kind)
+        assert len(x) == n and max(abs(v) for v in x) < 1.0
+
+
+def test_a_swap_bar_follows_a_change_of_braking_only():
+    from core.aeb.warning_player import _swap_kind
+
+    assert _swap_kind("brake", None) == "brake_in"
+    assert _swap_kind("brake", "plain") == "brake_in"
+    assert _swap_kind("brake", "plain_tail") == "brake_in"
+    assert _swap_kind("brake", "brake") == "brake"
+    assert _swap_kind("brake", "brake_in") == "brake"
+    assert _swap_kind("plain", "brake") == "plain_tail"
+    assert _swap_kind("plain", "brake_in") == "plain_tail"
+    assert _swap_kind("plain", "plain") == "plain"
+    assert _swap_kind("silence", "brake") == "tail"
+    assert _swap_kind("silence", "plain") == "silence"
+
+
 def test_a_truck_stop_fades_out_before_the_next_bar():
     """The pause is shorter than the usual fade, which used to catch the next beep."""
     from core.aeb.warning_player import _stop_fade_ms

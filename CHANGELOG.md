@@ -24,6 +24,7 @@ renames it to the released version and starts a fresh `[Unreleased]` above it.
 ### Fixed
 
 #### Automatic Emergency Braking (AEB)
+- **Clicks in the Volvo Trucks warning sound**: the extra brake sound could click when AEB started or stopped braking during a warning. It now fades in and out smoothly.
 - **Brake assist too strong when you brake yourself**: braking lightly toward slowing traffic or into a roundabout could make AEB press the brake much harder than you did. It now only helps for a threat it is sure of, adds a little to a light press and builds up smoothly, and gives the full braking needed once you are braking firmly.
 - **Short hard stabs of the brake for nothing**: a false trigger of a split second still braked hard for about a third of a second. Unless the threat is dead ahead in your lane, AEB now starts with a light brake for a tenth of a second before braking fully, and lets go as soon as the threat is gone.
 - **Braking for vehicles a lane or more beside you**: AEB could brake for a vehicle driving in another lane, one ending its lane change in the next lane, an oncoming car passing in its own lane, or parked trucks in the lane you were leaving where your lane curved onto an exit. It now trusts their wobbly measured path for a shorter time, judges an oncoming car a lane over by where it is on the road and no longer reads your lane's own curve as you steering back, so a cut-in from further over is braked for a moment later.

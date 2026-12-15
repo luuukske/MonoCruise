@@ -22,8 +22,8 @@ def _of(profile: AccelProfile, label: str | None = None) -> CornerStyle:
 
 
 # Coach passengers react to cornering and braking forces, but SCS publishes no limit (Coaches
-# preview, 2026). A conservative transit estimate: replace it with a measured value.
-BUS = CornerStyle(label="Bus", lat_ms2=2.0, brake_share=0.5)
+# preview, 2026). 1.7 is Lukas's own setting (2026-12-14), not a value read from the game.
+BUS = CornerStyle(label="Bus", lat_ms2=1.7, brake_share=0.5)
 SLOW = _of(EFFICIENCY, "Slow")
 
 # Slowest first: the dropdown lists them in this order.
