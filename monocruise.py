@@ -11,7 +11,14 @@ Responsibilities:
 
 from __future__ import annotations
 
+import multiprocessing
+import os
 import sys
+
+if __name__ == "__main__":
+    # Small scene batches run faster on one BLAS thread. Frozen workers must bypass the app mutex.
+    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+    multiprocessing.freeze_support()
 
 _INSTANCE_MUTEX = None
 
@@ -27,7 +34,7 @@ def _acquire_single_instance() -> bool:
     return kernel32.GetLastError() != 183  # ERROR_ALREADY_EXISTS
 
 
-if not _acquire_single_instance():
+if __name__ == "__main__" and not _acquire_single_instance():
     print("MonoCruise is already running")
     raise SystemExit(0)
 
@@ -61,40 +68,41 @@ def _shutdown_requested(handle) -> bool:
 
 import atexit
 import logging
-import os
 import re
 import signal
 import time
 
-from PySide6.QtWidgets import QApplication
-from PySide6.QtCore import QTimer
+# A source build reimports the entry point when spawning the scene worker.
+if __name__ != "__mp_main__":
+    from PySide6.QtWidgets import QApplication
+    from PySide6.QtCore import QTimer
 
-from core.settings import Settings, CONFIG_PATH
-from core.version import __version__
-from core.thread_management.registry import registry
-from core.thread_management.watchdog import Watchdog
-from core.thread_management.monitor  import Monitor
-from core.thread_management.gil_switch import apply_gil_switch
-from core.thread_management.gui_stall_probe import GuiStallProbe
-from core.thread_management.popup_log_handler import PopupLogHandler
-from core.thread_management.log_queue import QueuedLogging
+    from core.settings import Settings, CONFIG_PATH
+    from core.version import __version__
+    from core.thread_management.registry import registry
+    from core.thread_management.watchdog import Watchdog
+    from core.thread_management.monitor  import Monitor
+    from core.thread_management.gil_switch import apply_gil_switch
+    from core.thread_management.gui_stall_probe import GuiStallProbe
+    from core.thread_management.popup_log_handler import PopupLogHandler
+    from core.thread_management.log_queue import QueuedLogging
 
-from core.telemetry_thread.thread import TelemetryThread
-from core.main_pedal_thread.thread import MainPedalThread
-from core.keyboard_thread.thread import KeyboardThread
-from core.button_device_thread.thread import ButtonDeviceThread
-from core.cruise_control_thread.thread import CruiseControlThread
-from core.sending_thread.thread import SendingThread, create_visualization_bar
-from core.sending_thread.deadman import PedalDeadmanThread
-from core.radar.thread import RadarThread
-from core.map_thread.thread import MapThread
-from core.lane_departure.thread import LaneDepartureThread
-from core.aeb.thread import AEBThread
-from core.acc.thread import ACCThread
-from core.aeb.debug_window import AEBDebugWindow
+    from core.telemetry_thread.thread import TelemetryThread
+    from core.main_pedal_thread.thread import MainPedalThread
+    from core.keyboard_thread.thread import KeyboardThread
+    from core.button_device_thread.thread import ButtonDeviceThread
+    from core.cruise_control_thread.thread import CruiseControlThread
+    from core.sending_thread.thread import SendingThread, create_visualization_bar
+    from core.sending_thread.deadman import PedalDeadmanThread
+    from core.radar.thread import RadarThread
+    from core.map_thread.thread import MapThread
+    from core.lane_departure.thread import LaneDepartureThread
+    from core.aeb.thread import AEBThread
+    from core.acc.thread import ACCThread
+    from core.aeb.debug_window import AEBDebugWindow
 
-from ui.main_window import create_main_window
-from ui.popup.popup_window import PopupWindow
+    from ui.main_window import create_main_window
+    from ui.popup.popup_window import PopupWindow
 
 # Path redaction
 # This is to protect user information from being shared online.

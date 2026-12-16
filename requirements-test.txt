@@ -3,6 +3,7 @@
 # there (truck_telemetry, hidapi, keyboard, pygame) are not importable in CI or
 # in an agent sandbox, and no test touches them.
 pytest
+numpy  # scene lookahead
 ruff  # lint gate in CI, config in ruff.toml
 PySide6<6.12  # same pin as requirements.txt; updater tests load updater/updater.py, which is a Qt GUI
 Pillow>=12.2.0  # AEB clip thumbnail encode/decode

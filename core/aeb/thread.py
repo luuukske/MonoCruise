@@ -26,6 +26,7 @@ from core.radar.ego_geometry import EgoGeometry, calibration_geometry
 from core.radar.ego_path_model import EgoPathModel, EgoPathState
 from core.aeb.lane_join import LaneJoinTracker, lane_join_frame, lane_join_sight
 from core.aeb.learned_paths import LearnedPaths
+from core.road_layout.scene_worker import SceneWorker
 from core.aeb.road_paths import RoadPaths
 from core.radar.bent_path import BentPath, bend_arc, offset_curvature
 from core.radar.tmp_state import ego_box
@@ -911,6 +912,7 @@ class AEBThread(BaseThread):
         # Road-bent arcs for ego and targets (README road-bent trajectories).
         self._road_paths = RoadPaths()
         # Scene lookahead paths in the road path's slot and for lane changers (README learned paths).
+        self._scene_worker: SceneWorker | None = None
         self._learned = LearnedPaths()
         self._learned_failed = False
         # LOS tracks for engagement-entry CBDR veto (README LOS veto).
@@ -1274,6 +1276,11 @@ class AEBThread(BaseThread):
             logger.debug("AEB clip capture failed", exc_info=True)
 
     def setup(self) -> None:
+        # Only live AEB spawns a worker. Offline replay runs the same model without a deadline.
+        self._scene_worker = SceneWorker()
+        self._learned = LearnedPaths(self._scene_worker)
+        if Settings.map_data_enabled and (self._cal.learned_path_enabled or Settings.acc_scene_lookahead):
+            self._scene_worker.start()
         if Settings.debug:
             self._try_start_radar_visualizer()
         logger.debug("AEB setup complete")
@@ -3056,6 +3063,9 @@ class AEBThread(BaseThread):
         )
 
     def teardown(self) -> None:
+        if self._scene_worker is not None:
+            self._scene_worker.close()
+            self._scene_worker = None
         self._hmi_sound_prev = False
         self._hmi_cue_until = float("-inf")
         self._hmi_stopped = False

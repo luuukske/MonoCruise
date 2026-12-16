@@ -1288,9 +1288,12 @@ The same smoothed ego path is ACC's lookahead: AEB's thread publishes it as `ego
    for ego's side faster than `learned_target_toward_max_ms` (1 m/s, by its heading against its
    lane or its offset rate): there the network and its smoothing trailed a swerve into ego's lane
    and braked 0.23 s later (`test_a_truck_that_leaves_its_lane_for_egos_is_braked_for_as_it_leaves`).
-3. **Cost.** The network runs at most every 0.05 s, for ego and the picked movers in one batch
-   (about 2.5 ms a subject); between runs the paths ride along with the vehicles. Replayed AEB
-   ticks cost about 1 to 4 ms more.
+3. **Cost.** The network runs at most every 0.05 s, for ego and the picked movers in one batch.
+   Between runs the paths ride along with the vehicles. Live AEB starts a scene worker during
+   setup and closes it at teardown. Only the network runs in that process. The histories,
+   smoothing, path publication, collision tests and brake decisions stay on AEB's thread.
+   With target prediction off, ego still sees all the traffic but the thread skips maintaining
+   each target's private motion history. See core/road_layout/README.md, Scene worker.
 
 The review tool's map overlay (`clip_replay._bend_snapshot`) and the live debug window draw the
 learned path in the road path's place.

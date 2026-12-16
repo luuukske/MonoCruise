@@ -23,6 +23,7 @@ from core.road_layout.scene_lookahead import (
     EgoPrediction, MotionTrack, PathSmoother, SceneModel, clusters, curvature_profile, drive_side, features,
     local_points, route_summary, scene,
 )
+from core.road_layout.scene_worker import SceneWorker
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +44,8 @@ _PARAMS = PathParams()
 class LearnedPaths:
     """Per-thread state: motion histories, the model, and one path smoother per subject."""
 
-    def __init__(self) -> None:
+    def __init__(self, worker: SceneWorker | None = None) -> None:
+        self._worker = worker
         self._model: SceneModel | None = None
         self._failed = False
         self._ego = MotionTrack()
@@ -63,7 +65,9 @@ class LearnedPaths:
         # Ego's path for ACC (core/road_layout/learned_path.py); replaced whole, never changed in place.
         self.ego_prediction: EgoPrediction | None = None
 
-    def _net(self) -> SceneModel | None:
+    def _net(self) -> SceneModel | SceneWorker | None:
+        if self._worker is not None:
+            return self._worker
         if self._model is None and not self._failed:
             try:
                 self._model = SceneModel()
@@ -73,7 +77,7 @@ class LearnedPaths:
         return self._model
 
     def clear(self) -> None:
-        self.__init__()
+        self.__init__(self._worker)
 
     def step(self, now: float, snap, ego: tuple, vehicles, inputs: tuple, cal) -> None:
         """Record this frame and, when due, predict ego's path and the lane changers' shapes.
@@ -97,9 +101,11 @@ class LearnedPaths:
         for v in vehicles:
             vyaw = v._smooth_yaw if v._smooth_yaw is not None else math.radians(v.rotation.euler()[1])
             others.append((v.id, v.position.x, v.position.z, v.speed, vyaw))
-            if math.hypot(v.position.x - x, v.position.z - z) > _TRACK_RANGE_M:
+            if not cal.learned_target_paths or math.hypot(v.position.x - x, v.position.z - z) > _TRACK_RANGE_M:
                 continue
-            self._veh.setdefault(v.id, MotionTrack()).push(t, v.position.x, v.position.z, vyaw, v.speed)
+            if v.id not in self._veh:
+                self._veh[v.id] = MotionTrack()
+            self._veh[v.id].push(t, v.position.x, v.position.z, vyaw, v.speed)
             self._veh_seen[v.id] = now
             r = routes.get(v.id)
             if r is not None:
@@ -166,7 +172,11 @@ class LearnedPaths:
         self.target_ids = frozenset(k for k in keys if k != "ego")
         if not rows:
             return
-        prof, prob = net(np.asarray(rows, np.float32))
+        prediction = net(np.asarray(rows, np.float32))
+        if prediction is None:
+            self.target_ids = frozenset()
+            return
+        prof, prob = prediction
         for i, key in enumerate(keys):
             ref = np.array([(rx, ry) for rx, ry, _, _ in refs[i]], np.float32)
             cands = clusters(ref[None] + prof[i], prob[i])

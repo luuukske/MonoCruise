@@ -239,9 +239,9 @@ Both are bit-identical on 40,905 replayed ACC frames (2026-11-23).
 
 ACC's map path follows the scene lookahead's predicted ego path (below), behind
 `Settings.acc_scene_lookahead` (config only, on by default; Lukas drove the AEB side on
-2026-12-14 and asked for it in ACC too). The network runs once, in AEB's thread
-(`core/aeb/learned_paths.py`), which publishes ego's smoothed path as an `EgoPrediction`; ACC reads
-that same prediction through the registry, so AEB's road path and ACC's lookahead are one path.
+2026-12-14 and asked for it in ACC too). AEB requests one prediction for both consumers.
+`core/aeb/learned_paths.py` publishes ego's smoothed path as an `EgoPrediction`. ACC reads
+that prediction through the registry, so AEB's road path and ACC's lookahead are one path.
 `apply_prediction` puts a spline through its points, seen from ACC's own frame, in the map path's
 place and keeps the map path's trust: trusted out to 150 m, an earlier model locked more adjacent
 cars in bends.
@@ -279,8 +279,31 @@ driven line at 60 m in about 31 % of samples; weakest under 30 km/h, choosing a 
 junction, and long range without a map.
 
 `PathSmoother` tracks candidates across runs (probability smoothed over 0.4 s, a switch needs a
-10-point lead, the shape eases over 0.15 s). `curvature_profile` turns a path into BentPath
-breakpoints.
+10-point lead, the shape eases over 0.15 s). `curvature_profile` interpolates all the heading
+samples in one call to turn a path into BentPath breakpoints.
+
+### Scene worker
+
+On busy TruckersMP clips the radar sampled at about 26 Hz while AEB sometimes managed
+only 10 Hz. The network's many small NumPy operations repeatedly give up and reacquire
+the interpreter lock. Other Python threads can run between them, stretching a few
+milliseconds of arithmetic over several ticks. The app defaults OpenBLAS to one thread
+for these small batches, respecting an existing environment setting.
+
+Live AEB uses one spawned process (`scene_worker.py`) with its own interpreter. Startup
+loads the weights there and signals readiness through a private pipe. The executable
+dispatches frozen workers before the app mutex. AEB sends only float32 feature rows
+and reads offsets and probabilities for that batch. No vehicles, map objects, registry
+locks or control state cross the pipe. Replay runs the same model inline so host load
+cannot decide whether a replay gets a prediction.
+
+At most one batch is in flight. AEB polls for up to 14 ms, leaving the rest of the
+33 ms tick for geometry and control. Scheduling can still delay the thread. After
+a timeout, later calls poll without waiting until they can discard the old reply.
+No late reply can become a new frame's prediction. A missed run leaves the previous
+ego path on its original timestamp, usable for at most 0.3 s, and clears the target
+selection. Startup, stale predictions and worker loss leave the usual map fallback.
+The worker is owned by the AEB thread and is replaced on an AEB restart.
 
 ## Other vehicles (`target_path.py`)
 

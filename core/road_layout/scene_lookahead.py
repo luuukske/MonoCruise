@@ -570,9 +570,8 @@ def curvature_profile(points, kappa0: float, length: float) -> tuple[tuple[float
     ss_out, ks_out = [0.0], [kappa0]
     s_prev, h_prev = 0.0, 0.0
     end = min(acc, length + PROFILE_STEP_M)
-    while s_prev + PROFILE_STEP_M <= end + 1e-6:
-        s = s_prev + PROFILE_STEP_M
-        h = float(np.interp(s, ss, hs))
+    steps = [i * PROFILE_STEP_M for i in range(1, int((end + 1e-6) / PROFILE_STEP_M) + 1)]
+    for s, h in zip(steps, np.interp(steps, ss, hs).tolist()):
         k = (h - h_prev) / PROFILE_STEP_M
         ss_out += [s_prev + _EDGE_M, s - _EDGE_M]
         ks_out += [k, k]
