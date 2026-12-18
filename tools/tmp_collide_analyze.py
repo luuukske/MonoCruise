@@ -3,7 +3,7 @@
 Reads a ``tools/tmp_sdk_probe.py record`` file made with plugin 1.0.6 or newer
 (tmp_plugin/README.md, "Collision flag") and reports what ``CanCollideWith``
 answered for every remote truck, asked both ways round. It reports the raw answer:
-on the first drive (2026-12-10) true read as "ghosted", the opposite of the docs.
+true means the two rigs overlap right now (TruckersMP, 2026-12-15), not "solid".
 
 - coverage: how often each call order answered, and whether the two agree
 - by zone and distance: share answering true with ego inside and outside a zone

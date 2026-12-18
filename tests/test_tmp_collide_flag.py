@@ -1,4 +1,4 @@
-"""TruckersMP's per-player collision flag: recorded for a re-measure, used by nothing yet.
+"""TruckersMP's per-player collision flag: an overlap test (TruckersMP, 2026-12-15), used by nothing.
 
 Plugin 1.0.6 asks ``CanCollideWith`` both ways round for every remote rig and sets
 four slot flag bits (tmp_plugin/README.md, "Collision flag"). The decoder, the clip
@@ -63,8 +63,8 @@ def test_clips_keep_the_answers():
     assert back == frame and back.bodies[0].can_collide is False
 
 
-def test_no_controller_reads_the_flag_yet():
-    """§18: AEB, ACC and the radar gate must not act on it until a drive shows it reads solid trucks right."""
+def test_no_controller_reads_the_flag():
+    """§18: it says whether two rigs overlap, not whether a player is solid, so nothing may act on it."""
     hits = []
     for path in (_REPO / "core").rglob("*.py"):
         if path.name == "tmp_sdk.py" and path.parent.name == "radar":

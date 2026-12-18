@@ -2013,7 +2013,7 @@ shut for the whole 60 s in the destination zone, and AEB braked among the ~20 TM
 rigs parked there. Every teleport that day did the same. A layout 1 plugin has no
 count and keeps the old rule.
 
-**The per-player collision flag is not used (re-measure open).** The first build also required
+**The per-player collision flag is not used: it is an overlap test.** The first build also required
 zero collidable players, as a second signal. Measured live on 2026-10-06
 (TruckersMP 0.7.7.11, SDK 1.1.0, the earlier ETS2LA-based build polling from
 `OnPreRender`), `CanCollideWith` does not follow the zone:
@@ -2043,8 +2043,20 @@ reads false, so it cannot see a zone ahead at range. After a zone exit it kept
 parked trucks true until about 22.5 m away: TruckersMP's own exit hold looks wider
 than `ExitGhostHold`'s body overlap. Trucks inside a zone read false until ego
 entered it (two approaches that night), so it gives no warning of a zone ahead;
-spawns outside a zone were not seen yet. Nothing acts on it
-(`tests/test_tmp_collide_flag.py`) until more drives back that up.
+spawns outside a zone were not seen yet.
+
+TruckersMP answered (2026-12-15): it works as built and its description is wrong.
+It returns whether the two rigs (trucks and trailers, each with a small margin)
+overlap right now; the client uses that to let vehicles inside each other pass
+through until they are apart. So true means "overlapping, ghosted for now", which
+explains every reading above: a trailer overlaps at 11 to 17 m, nothing overlaps
+far away, solid trucks never do, and the test is symmetric. It can never see a ghost
+ego is not already inside, so nothing acts on it (`tests/test_tmp_collide_flag.py`).
+The same answer says a player inside a zone has collisions off with everyone: ego
+passes through them while still outside the zone, so the two brakes of that test
+were for ghosts. Players the client ghosts on a poor connection are ghosts too. The
+SDK reports neither; TruckersMP offered to add a per-player "solid for the local
+player" value.
 
 The zone event matched every entry and exit to the second. The veto kept the gate
 shut through both in-zone emergency brakes that day (clips `75dd6f2f`,
@@ -2092,8 +2104,8 @@ window starts after the exit replays without the hold.
   `"ghost"` flag on their vehicle records. They carry no arcs and never reach
   the pipeline; a latched ghost is drawn as the threat it still is.
 - Per-player suppression beyond the exit hold (one ghost among collidable players
-  at a zone edge) needs a per-player signal TruckersMP does not provide reliably
-  yet (the collision flag re-measure above is open). Candidate SDK data is listed in `tmp_plugin/README.md`. Until then AEB's
+  at a zone edge) needs a per-player signal the SDK does not have yet
+  (`CanCollideWith` is an overlap test, above; TruckersMP offered a solid flag). Candidate SDK data is listed in `tmp_plugin/README.md`. Until then AEB's
   overlap gate (`core/aeb/README.md` §4) covers the clearest case geometrically:
   a body deep inside ego, anywhere, AI or TMP.
 
@@ -2108,10 +2120,9 @@ window starts after the exit replays without the hold.
 - Arm the exit hold on anything but `exited_zone`, arm a body that is not inside
   ego's inset box, extend a hold past separation, or re-arm a released rig: each
   turns a real truck into a ghost.
-- Use `CanCollideWith` / `players_collidable` to suppress anything until the
-  plugin 1.0.6 re-measure shows it reads solid trucks as solid: on 2026-10-06 it
-  read "cannot collide" for real trucks, a head-on one closing outside a zone
-  included.
+- Use `CanCollideWith` / `players_collidable` to suppress anything: it tells
+  whether two rigs overlap right now (TruckersMP, 2026-12-15), not whether a
+  player is solid, so it is false for every ghost ego has not reached.
 - Feed `ncz_ids` to ACC.
 
 `tools/tmp_ncz_probe.py` shows the state live while driving.

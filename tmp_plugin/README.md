@@ -125,6 +125,18 @@ with distances from the SDK poses.
 - `GetDistanceFromLocalPlayer` reads 0 for a player that just streamed in, until its
   first update; the analyzer measures from the poses instead.
 
+### Answered (TruckersMP, 2026-12-15)
+
+The method works as built; its description is wrong and will be corrected. It
+returns whether the two rigs overlap right now (trucks and trailers, each with a
+small margin), which the client uses to let vehicles inside each other pass through
+until they are apart. True means "overlapping, so ghosted for now": hence true in
+zones, false for solid trucks, only near ego (a trailer overlaps at 11 to 17 m) and
+the same both ways round. It never says whether a player is solid, so it stays
+measurement only. A player inside a zone has collisions off with everyone, ego
+outside the zone included, and so do players the client ghosts on a poor connection.
+The SDK has no per-player solid state; TruckersMP offered to add one if asked.
+
 ## Fault handling (1.0.4)
 
 The plugin runs inside the game, so a client bug must cost MonoCruise its TMP data and
@@ -282,7 +294,7 @@ with.
 | Truck to trailer link | `Vehicle::GetTrailer`, `Player::GetTrailer` | **Wired (2026-10-24)**: the slot `rig` index is the first choice in `core/acc/trailer_lock.py`, used by ACC, AEB's trailer swap and the whole-rig holds | Second and later trailers are not written; ETS2LA nests them on the first |
 | Exact body | `GetBoundingBox` + `GetPlacement` | Body size and centre offset; the TMP trailer pivot shift (`Trailer.correct_position`) | Box includes mirrors? |
 | Network sample arrival | `Player().OnUpdate` (timestamp only) | Tells a fresh network sample from client interpolation: lag freeze, pose jumps | Measured 2026-10-11 (below): ~4.5 Hz |
-| Per-player ghost flag | `Player::CanCollideWith` | Ghosts before ego reaches a zone, players who spawned without collisions, per-player suppression beyond the exit hold | Read "cannot" for real trucks on 2026-10-06. Recorded both ways round since 1.0.6 ("Collision flag"); re-measure with `tools/tmp_collide_analyze.py` |
+| Per-player ghost flag | Not in the SDK (`Player::CanCollideWith` is an overlap test, "Collision flag") | Ghosts before ego reaches a zone, players ghosted on a poor connection, per-player suppression beyond the exit hold | TruckersMP offered a per-player "solid for the local player" value (2026-12-15) |
 | Own link quality | `Network().GetLastPing` | Ego-side lag for TMP confidence | Correlation with remote lag |
 | Track birth and death | `OnStreamIn` / `OnStreamOut`, `Vehicle().OnSpawned` / `OnDespawned` | Cold starts and id reuse without guessing | None |
 
