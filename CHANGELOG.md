@@ -11,6 +11,8 @@ The `[Unreleased]` block accumulates changes between releases. `tools/release.py
 renames it to the released version and starts a fresh `[Unreleased]` above it.
 
 ## [Unreleased]
+
+## [1.2.0-preview.2] - 2026-12-19
 **USE V1.2 EARLY PREVIEWS WITH CARE!**
 
 ### Added
