@@ -190,8 +190,31 @@ def test_a_mover_off_its_lane_toward_ego_gives_the_room_away():
     assert _free(150.0, offset=1.0) is None
 
 
-def test_a_crawling_vehicle_is_never_a_lane_keeper():
+def test_a_crawling_codirectional_vehicle_gets_no_lane_keep_verdict():
     assert _free(150.0, speed=CAL.lane_keep_min_speed_ms - 1.0) is None
+
+
+@pytest.mark.parametrize(("speed", "heading_error", "ego_drift", "is_tmp", "expected"), [
+    (2.3, 0.0, 0.0, True, True),
+    (1.9, 0.0, 0.0, True, False),
+    (2.3, 4.0, 0.0, True, False),
+    (2.3, 0.0, 1.0, True, False),
+    (2.3, 0.0, 0.0, False, False),
+])
+def test_slow_oncoming_lane_keep_requires_alignment_and_room(
+    speed, heading_error, ego_drift, is_tmp, expected,
+):
+    paths = SimpleNamespace(
+        keep_frame=(0.0, ego_drift, 0.0, 0.0),
+        lane_offset=lambda *args: (34.0, 4.5, 0.0, -1.0),
+        target_lane=lambda *args: (0.0, math.radians(heading_error), 0.0, 0.0, 1.0),
+        route_gap=lambda *args: 4.5,
+        lane_bend=lambda *args: 0.0,
+    )
+    vehicle = make_vehicle(7, 4.5, -34.0, 180.0 + heading_error, speed, is_tmp=is_tmp)
+    assert keeps_own_lane(
+        paths, vehicle, math.radians(180.0 + heading_error), 1.0, 0.0, 22.0, 2.5, CAL,
+    ) == expected
 
 
 def test_ego_off_the_middle_of_its_lane_gets_no_verdict():

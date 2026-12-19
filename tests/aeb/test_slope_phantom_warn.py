@@ -42,7 +42,7 @@ def _offset_for(rotation_y: float) -> float:
     return max(-9.81 * math.sin(math.atan(grade)), 0.0)
 
 
-def _pitched_clip(rotation_y: float) -> Clip:
+def _pitched_clip(rotation_y: float, capacity_ms2: float = _CAPACITY_MS2) -> Clip:
     """No-traffic clip on a steep grade: traffic_buf None decodes to zero vehicles."""
     frames = []
     ticks = []
@@ -55,7 +55,7 @@ def _pitched_clip(rotation_y: float) -> Clip:
         frames.append(RadarFrameRecord(t_wall=t, t_mono=t, ego=ego))
         ticks.append(AEBTickRecord(
             t_mono=t, radar_t_mono=t,
-            consumed=ConsumedContext(max_brake_ms2=_CAPACITY_MS2),
+            consumed=ConsumedContext(max_brake_ms2=capacity_ms2),
             live_aeb=LiveAEB(),
         ))
     return Clip(metadata=ClipMetadata.create(), radar_frames=frames, aeb_ticks=ticks)
@@ -75,6 +75,17 @@ def test_slope_alone_never_warns_without_a_target():
     assert all(tk.time_to_brake >= 1e8 for tk in out)
     assert not any(tk.aeb_warn for tk in out)
     assert not any(tk.aeb_brake for tk in out)
+
+
+def test_slope_alone_cannot_engage_a_low_capacity_truck():
+    pitch = -math.atan(0.126) / (2.0 * math.pi)
+    capacity = 2.65
+    offset = _offset_for(pitch)
+    assert offset > CAL_DEFAULT.aeb_engage_frac * (capacity - offset)
+
+    out = run_headless(_pitched_clip(pitch, capacity), CAL_DEFAULT)
+    assert out
+    assert not any(tk.engaged or tk.aeb_brake or tk.ff_decel_ms2 > 0.0 for tk in out)
 
 
 def test_offset_applies_on_a_descent_and_never_on_a_climb():

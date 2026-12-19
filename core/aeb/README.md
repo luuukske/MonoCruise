@@ -1530,7 +1530,11 @@ metres to spare, or None (no verdict) unless
   it keeps and within 20 degrees of it (1.6 m lost `86aaab6d`, `8a5612e7`,
   `0a20598b`);
 - the mover does `lane_keep_min_speed_ms` (5 m/s) or more (`7dd7fec0`) and sits
-  within 1.2 m and 8 degrees of its own route (`MapSnapshot.target_routes`);
+  within 1.2 m and 8 degrees of its own route (`MapSnapshot.target_routes`).
+  Slow oncoming TMP vehicles without trailers can qualify from 2 m/s when they
+  are within 0.6 m and 3 degrees of their own route and are aligned against
+  ego's map lane (heading dot at most -0.98). The same room and drift checks
+  apply;
 - its lane, every branch of it over the next 3 s of its travel (20 m at least),
   stays inside the keep frame. The smallest distance from that lane to ego's
   track is the room (`RoadPaths.route_gap`).
@@ -1568,6 +1572,13 @@ and the cleared are the same scene, a vehicle beside ego's lane with a yaw rate
 across it, so the guards above are what tells them apart and each is pinned on
 the clips named. Loosen one only with a full-corpus run on the map and nothing
 lost (`tools/aeb_corpus_run`, map scoring).
+
+The slow oncoming exception (2026-12-19) was checked across 5,091 labelled
+clips. Of those, 2,521 had eligible speed and vehicle data plus a map match,
+and 122 reached the changed lane check and needed a baseline replay. The
+exception moved corpus cost by -4.75. It cleared the brake on `3a102aff` and
+the warning on `c6fef070`. On `85dc2b78`, peak brake demand fell from 2.62 to
+0.89 m/s². All three changes were on negative clips.
 
 Corpus, replayed with the local map (4387 labelled clips, 4330 at the first two
 steps), each step against the one before:
@@ -2286,8 +2297,10 @@ aeb.snapshot                       # AEBSnapshot: full debug state
 
    `threat_present = required_decel > 0`. Slope modifies a threat-derived
    demand, it never sources one: `warn_by_decel` and the FF branch both
-   require `threat_present`, so gravity alone can neither warn nor feed
-   brake assist. Without that gate the offset raises `effective_required`
+   require `threat_present`. Deceleration-based entry also requires positive
+   demand from an engagement-eligible target. In `295a4008` the 1.22 m/s² grade
+   offset alone crossed the reduced entry bar. Without the warning gate the
+   offset raises `effective_required`
    and lowers `warn_threshold` (itself `0.5 · effective_max`) at the same
    time, so pitch alone crosses the bar once `downhill_offset ≥ 0.3 ·
    capacity_estimate`, about 17°. Public roads never reach that; a wreck,
@@ -2295,7 +2308,7 @@ aeb.snapshot                       # AEBSnapshot: full debug state
    phantom-warn-after-crash class (clip b530ea7b: 9 warn ticks and 92 FF
    ticks up to 3.16 m/s² with `colliding_ids` empty and `ttb`/`ttc` at
    infinity for the entire clip; 844 of 7199 corpus warn ticks were pure
-   slope). `brake_ttb_active` is deliberately outside the gate: it owns the
+   slope). The time-to-brake entry branch stays independent: it owns the
    geometric threats where `required_decel` collapses to 0 by design.
 4. Engagement hysteresis (slope-aware):
    - `brake_ttb_active = (time_to_brake < cal.brake_ttb + cal.brake_response_window_s)`
@@ -2723,9 +2736,17 @@ head-on headings get zero. Collision and the occupancy profile both read the
 inflated body, so a required stop also stops short of the halo. Lane
 classification stays on the physical capsule. A turning body that only the
 halo touches is a completing-turn graze (`TurningCrossTrafficFilter`); a
-straight crosser the halo is the first to see stays a threat. Do not call
-`ArcPath.build()` when applying the halo: `build()` re-derives `fwd` from yaw
+straight crosser the halo is the first to see stays a threat. Below 3 m/s
+ego speed, an unlatched, non-crashed AI rig whose tractor's measured miss is
+at least a lane wide and opening also drops if every predicted hit is on a
+turning trailer's padding and the physical capsules miss (`4c33fdf5`). A
+tractor hit or predicted physical contact keeps the existing evaluation. Do
+not call `ArcPath.build()` when applying the halo: `build()` re-derives `fwd` from yaw
 and drops reverse travel. Do not restore the old ghost-arc comb.
+
+Standard replay on 5,091 labelled clips (2026-12-19), with the slope-entry
+guard above, moved the score from -8660 to -8681. Five false brakes went
+silent. Both runs scored 196 misses and 41 late positives.
 
 `test_clearance.py` pins the first three as equivalences. The braking-lead case
 is the one deliberate correction: `max(r_move, r_stop)` sampled two points of a

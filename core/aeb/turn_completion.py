@@ -1,4 +1,4 @@
-"""Turn completion: a crosser turning into the oncoming lane straightens out beside ego.
+"""Cross-traffic filtering and turn completion for vehicles turning beside ego.
 
 A held turn keeps rotating past anti-parallel and curls into ego's lane. See
 ``core/aeb/README.md``, "TurnCompletionFilter".
@@ -9,12 +9,56 @@ import math
 from typing import TYPE_CHECKING
 
 from core.aeb.calibration import AEBCalibration
-from core.aeb.filters import _PASS, FilterResult, _suppress, travel_sign
+from core.aeb.filters import (
+    _PASS, FilterResult, _apply_cross_zone, _earliest_hit, _is_approaching,
+    _latched_body_in_lane, _suppress, travel_sign,
+)
 from core.aeb.lane_frame import Lane, _any_body_in_ego_lane, project_to_ego_arc
 from core.radar.traffic import build_arc
 
 if TYPE_CHECKING:
     from core.aeb.filters import FilterContext
+
+
+def turning_cross_traffic(ctx: "FilterContext", cal: AEBCalibration) -> FilterResult:
+    if ctx.head_on or ctx.co_directional or _latched_body_in_lane(ctx, cal):
+        return _PASS
+    opening_rig = (
+        not ctx.v.is_tmp and bool(ctx.v.trailers) and not ctx.reversing
+        and ctx.v.id not in ctx.latched_threat_ids
+        and not getattr(ctx.v, "crash_confirmed", False)
+        and abs(ctx.ego_speed) < 3.0
+        and ctx.d_miss is not None and ctx.d_miss >= cal.lane_separation
+        and ctx.d_miss_rate is not None and ctx.d_miss_rate > 0.0
+    )
+    halo_only_trailer = False
+    for arc_idx, base_target_arc in enumerate(ctx.all_target_arcs):
+        if base_target_arc.speed <= 0.5:
+            continue
+        cross_arcs = (ctx.precomputed_cross_arcs[arc_idx]
+                      if ctx.precomputed_cross_arcs else
+                      _apply_cross_zone(base_target_arc, ctx.cross_padding, cal))
+        unbraked_hit = _earliest_hit(
+            ctx.ego_arc, cross_arcs, cal.corridor_margin, cal.collision_samples, ctx.lateral_gap,
+        )
+        if unbraked_hit is None:
+            continue
+        turning = abs(base_target_arc.curvature) > cal.turning_diverge_kappa
+        if opening_rig and turning and arc_idx > 0 and _earliest_hit(
+                ctx.ego_arc, [base_target_arc], 0.0,
+                cal.collision_samples, ctx.lateral_gap) is None:
+            halo_only_trailer = True
+            continue
+        opening_rig = False
+        if turning and not _is_approaching(
+                ctx.ego_arc, base_target_arc, unbraked_hit[0],
+                dip_samples=cal.diverge_dip_samples, dip_active=ctx.lane == Lane.EGO):
+            return _suppress("TurningCrossTrafficFilter")
+        if turning and _earliest_hit(
+                ctx.ego_arc, [base_target_arc], cal.corridor_margin,
+                cal.collision_samples, ctx.lateral_gap) is None:
+            return _suppress("TurningCrossTrafficFilter")
+    return _suppress("TurningCrossTrafficFilter") if opening_rig and halo_only_trailer else _PASS
 
 
 def turn_completed_path(

@@ -210,7 +210,7 @@ the standard corpus score replays without a map and cannot see them.
 | `lane_keep_follow_tol_ms2` | 0.5 m/s^2 | Mover's turn beyond its lane's that is not counted |
 | `lane_keep_turn_in_drift_ms` | 0.3 m/s | Ego's steering toward the mover counts once ego drifts that way this fast |
 | `lane_keep_swerve_ms2` | 4.0 m/s^2 | Or once the steering is this hard |
-| `lane_keep_min_speed_ms` | 5.0 m/s | Slower movers get no verdict (`7dd7fec0`) |
+| `lane_keep_min_speed_ms` | 5.0 m/s | Below this, only slow oncoming TMP vehicles with stricter lane alignment can qualify from 2.0 m/s |
 | `lane_keep_own_turn_credit` | False | Count every mover's turn away from ego. Lost 2 true positives; lane return is the guarded form |
 | `lane_keep_follow_branch` | True | The keep frame follows ego's steering through a fork instead of ending at it |
 | `lane_keep_all_branches` | True | Every branch of the mover's lane must stay clear, not just the one it steers for |

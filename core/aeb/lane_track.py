@@ -144,7 +144,9 @@ def lane_keep_free(
     if not lane_drivable(road_paths, sight.ahead, ego_speed, cal, keep=True):
         return None
     speed = abs(v.speed)
-    if speed < cal.lane_keep_min_speed_ms:
+    slow_oncoming = speed < cal.lane_keep_min_speed_ms
+    if slow_oncoming and (speed < 2.0 or sight.along > -0.98
+                          or not v.is_tmp or v.is_trailer or v.trailers):
         return None
     own = road_paths.target_lane(
         v.id, v.position.x, v.position.z, max(speed * cal.lane_keep_follow_s, cal.lane_keep_follow_min_m))
@@ -153,6 +155,8 @@ def lane_keep_free(
     offset, heading_err, kappa_lo, kappa_hi, left_toward = own
     if (abs(offset) > cal.lane_keep_max_offset_m
             or abs(heading_err) > math.radians(cal.lane_keep_max_heading_deg)):
+        return None
+    if slow_oncoming and (abs(offset) > 0.6 or abs(heading_err) > math.radians(3.0)):
         return None
     pose = None
     if not cal.lane_keep_all_branches:

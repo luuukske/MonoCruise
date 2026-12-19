@@ -780,34 +780,13 @@ class TurningCrossTrafficFilter:
     name = "TurningCrossTrafficFilter"
 
     def __init__(self, cal: AEBCalibration) -> None:
+        from core.aeb.turn_completion import turning_cross_traffic
+
+        self._check = turning_cross_traffic
         self._cal = cal
 
     def apply(self, ctx: FilterContext) -> FilterResult:
-        if ctx.head_on or ctx.co_directional or _latched_body_in_lane(ctx, self._cal):
-            return _PASS
-        cal = self._cal
-        for arc_idx, base_target_arc in enumerate(ctx.all_target_arcs):
-            if base_target_arc.speed <= 0.5:
-                continue
-            cross_arcs = (ctx.precomputed_cross_arcs[arc_idx]
-                          if ctx.precomputed_cross_arcs else
-                          _apply_cross_zone(base_target_arc, ctx.cross_padding, cal))
-            unbraked_hit = _earliest_hit(
-                ctx.ego_arc, cross_arcs, cal.corridor_margin, cal.collision_samples,
-                ctx.lateral_gap,
-            )
-            if unbraked_hit is None:
-                continue
-            g_veh_k = abs(base_target_arc.curvature) > cal.turning_diverge_kappa
-            if g_veh_k and not _is_approaching(ctx.ego_arc, base_target_arc, unbraked_hit[0],
-                                               dip_samples=cal.diverge_dip_samples,
-                                               dip_active=ctx.lane == Lane.EGO):
-                return _suppress("TurningCrossTrafficFilter")
-            if g_veh_k and _earliest_hit(
-                    ctx.ego_arc, [base_target_arc], cal.corridor_margin,
-                    cal.collision_samples, ctx.lateral_gap) is None:
-                return _suppress("TurningCrossTrafficFilter")
-        return _PASS
+        return self._check(ctx, self._cal)
 
 
 class TmpCrossTrafficFilter:

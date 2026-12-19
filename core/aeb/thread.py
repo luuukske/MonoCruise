@@ -2471,7 +2471,8 @@ class AEBThread(BaseThread):
             # the truck is essentially crawling, the user has authority
             qualified = (run_collision
                          and aeb_speed_ok
-                         and (effective_required_engage >= engage_threshold
+                         and ((required_decel_engage > 0.0
+                               and effective_required_engage >= engage_threshold)
                               or brake_ttb_engage_active))
             self._engage_confirm.window_s = confirm_window_s
             self._engage_confirm.observe(now_mono, qualified)
