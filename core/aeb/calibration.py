@@ -360,8 +360,6 @@ class AEBCalibration:
     # Sweep-past on a bend collapses d_abs at 15-25 m/s (8e213c9e); a cut-in stays ~2-7.
     follow_threat_max_lat_converge_ms: float = 10.0
     follow_threat_hold_s: float = 2.0
-    # Same cap kinematic accel gets in _accel_to_arc_params; a TMP speed dip read 18.7 m/s².
-    follow_threat_max_arc_decel_ms2: float = 6.0
     follow_threat_max_range_m: float = 80.0
     # At or below this ego speed a flagged lead skips EgoEvasionFilter (README follow-threat).
     follow_threat_evasion_exempt_kmh: float = 50.0
