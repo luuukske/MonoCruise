@@ -50,20 +50,25 @@ class AdaptiveCruiseController(LongitudinalController):
         # See `core/longitudinal/README.md`.
         return bool(Settings.acc_enabled) and Settings.cc_mode == "Cruise control"
 
-    def step(self, ctx: LongCtx, cruise_bid_ms2: float | None = None) -> LongOutput:
+    def step(
+        self, ctx: LongCtx, cruise_bid_ms2: float | None = None, cruise_brake_ms2: float | None = None,
+    ) -> LongOutput:
         if not self.active:
             self.reset()
             return LongOutput(None, False)
         free_road = free_road_target_ms2(cruise_bid_ms2, self._inner)
         cap_ms2 = self._inner.accel_cap_ms2(ctx.speed_ms, free_road)
-        corner = self._corner_cap(ctx, cap_ms2 if cruise_bid_ms2 is None else min(cruise_bid_ms2, cap_ms2))
+        corner = self._corner_cap(
+            ctx, cap_ms2 if cruise_bid_ms2 is None else min(cruise_bid_ms2, cap_ms2),
+            None if cruise_brake_ms2 is None else min(cruise_brake_ms2, cap_ms2),
+        )
         if corner is not None:
             cap_ms2 = min(cap_ms2, corner)
         if Settings.debug:
             self._debug_tick(cap_ms2, free_road, ctx.speed_ms)
         return LongOutput(cap_ms2, True)
 
-    def _corner_cap(self, ctx: LongCtx, cruise_bid: float) -> float | None:
+    def _corner_cap(self, ctx: LongCtx, cruise_bid: float, coast_bid: float | None = None) -> float | None:
         # No map or a stale one clears the profile; the command then lets go at its jerk limit.
         # A fault here must never reach the following cap.
         try:
@@ -78,7 +83,8 @@ class AdaptiveCruiseController(LongitudinalController):
                     snap.route, ctx.speed_ms, with_corner_style(accel, style),
                     Settings.cc_accel_min_ms2, ctx.dt, ctx.now - snap.t_mono,
                 )
-            return self._corner_command.step(demand, cruise_bid, ctx.dt, 2.0 * Settings.cc_accel_min_ms2)
+            return self._corner_command.step(
+                demand, cruise_bid, ctx.dt, 2.0 * Settings.cc_accel_min_ms2, coast_bid)
         except Exception:
             self._corner_planner.reset()
             self._corner_command.reset()

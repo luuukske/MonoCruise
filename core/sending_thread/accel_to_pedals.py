@@ -11,11 +11,13 @@ from pathlib import Path
 
 from core.settings import Settings
 
+from .coast_pedals import CoastPedals
 from .debug_csv import DebugCsvSink
 from .launch_governor import LaunchGovernor, launch_gas_cap
 from .strength_scale import (
     StrengthScale,
     applied_scale,
+    gas_deadband,
     gas_from_demand,
     map_capacity,
     update as update_strength,
@@ -157,6 +159,7 @@ _DEBUG_LOG_HEADER_ROW: list[str] = [
     "slope_rad",
     "capacity_used_ms2",
     "error_pedal",
+    "brake_wanted_ms2",
 ]
 _DEBUG_LOG_INTERVAL_S: float = 0.10  # 10 Hz
 # Rotated aside at open past this; tools read only the live file.
@@ -399,6 +402,8 @@ class AccelToPedals:
         self._fast_integral: float = 0.0
         self._fast_deriv_smooth: float = 0.0
 
+        self._coast = CoastPedals()
+
         # One-shot: commander handover re-seeds the wanted EMA on the next
         # step instead of slewing across two commanders' unrelated setpoints.
         self._pending_wanted_snap: bool = False
@@ -431,6 +436,7 @@ class AccelToPedals:
         self._wanted_smooth = 0.0
         self._fast_integral = 0.0
         self._fast_deriv_smooth = 0.0
+        self._coast = CoastPedals()
         self._launch = LaunchGovernor()
         self._prev_out_gas = 0.0
         # Shared
@@ -718,6 +724,7 @@ class AccelToPedals:
         capacity_used_ms2: float,
         est_accel_ms2: float,
         est_brake_ms2: float,
+        brake_wanted_ms2: float,
     ) -> None:
         if now - self._last_debug_log_mono < _DEBUG_LOG_INTERVAL_S:
             return
@@ -761,6 +768,7 @@ class AccelToPedals:
             f"{slope_rad:.4f}",
             f"{capacity_used_ms2:.3f}",
             f"{(error_ms2 / max(capacity_used_ms2, 0.1)):+.4f}",
+            f"{brake_wanted_ms2:.3f}",
         ])
 
     # Main step: called once per frame by sending_thread
@@ -785,6 +793,7 @@ class AccelToPedals:
         freeze_trim: bool = False,
         freeze_slow_i: bool = False,
         cap_mode: bool = False,
+        brake_wanted_ms2: float | None = None,
     ) -> PedalTargets:
         """Compute pedal targets for one tick. See `core/sending_thread/README.md`."""
         s = self._shared
@@ -897,10 +906,16 @@ class AccelToPedals:
         new_accel_capacity_glide = s.accel_capacity_glide_ms2
         new_launch = LaunchGovernor()
 
+        self._coast.begin(
+            wanted, brake_wanted_ms2, cruise_commanding and not freeze_slow_i, new_wanted_smooth, wanted_alpha,
+            learn)
+
         if cruise_commanding:
             error_ms2 = new_wanted_smooth - new_raw_smooth
             if not math.isfinite(error_ms2):
                 error_ms2 = 0.0
+            error_ms2 = self._coast.error(error_ms2, new_raw_smooth, s.prev_effort, throttle_applied,
+                                          factor >= 1.0 and gear_dash > 0 and not freeze_trim, dt)
 
             # Slow integral: m/s² space, frozen during gearshift, no decay.
             if freeze_slow_i:
@@ -933,6 +948,8 @@ class AccelToPedals:
                 ):
                     leak = math.exp(-dt / max(_SLOW_I_CREST_BLEED_TAU_S, 1e-6))
                     new_slow_integral *= leak
+            new_slow_integral, new_fast_integral = self._coast.observe(
+                new_slow_integral, new_fast_integral, new_raw_smooth, road_load_accel, _SLOW_I_CLAMP_MS2, dt)
             # Creep subtracts from the effective road load: the brake FF must
             # overcome it and the gas FF must not double-provide it.
             effective_road_load = road_load_accel + new_slow_integral - creep_ms2
@@ -992,6 +1009,10 @@ class AccelToPedals:
             # Downhill gravity must not turn a positive accel bid into brake.
             if new_wanted_smooth > 0.0 and combined_ff_only < 0.0:
                 combined_ff_only = 0.0
+            combined_ff_only, fast_trim_ms2 = self._coast.select(
+                combined_ff_only, fast_trim_ms2, new_wanted_smooth, effective_road_load, new_slow_integral,
+                0.0 if freeze_trim else _KP_FAST * gain_scale, gas_deadband(map_cap, offset_use, strength))
+            new_slow_integral += self._coast.slow_shift
             if combined_ff_only >= 0.0:
                 ff = gas_from_demand(combined_ff_only, map_cap, offset_use, strength)
             else:
@@ -1001,7 +1022,7 @@ class AccelToPedals:
 
             # Unified mapping: FF + fast trim through the same capacity scaling.
             combined = combined_ff_only + fast_trim_ms2
-            combined = self._adaptive_output_ema_step(new_output_smooth_ms2, combined, dt)
+            combined = self._coast.settle(self._adaptive_output_ema_step(new_output_smooth_ms2, combined, dt))
             new_output_smooth_ms2 = combined
             if combined >= 0.0:
                 unclamped_effort = gas_from_demand(combined, map_cap, offset_use, strength)
@@ -1141,6 +1162,7 @@ class AccelToPedals:
                 capacity_used_ms2=capacity_used,
                 est_accel_ms2=new_max_accel or 0.0,
                 est_brake_ms2=new_max_brake or 0.0,
+                brake_wanted_ms2=self._coast.brake_wanted_ms2,
             )
 
         # brake_ff diagnostic: magnitude of brake-side feedforward pedal

@@ -37,6 +37,8 @@ class LongOutput:
     """One controller's bid for a single tick. See `core/longitudinal/README.md`."""
     wanted_ms2: float | None
     active: bool
+    # Separate, higher bid for the brake alone; None means the brake follows wanted_ms2.
+    brake_ms2: float | None = None
 
 
 class LongitudinalController:

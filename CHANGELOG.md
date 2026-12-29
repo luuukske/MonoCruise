@@ -12,6 +12,9 @@ renames it to the released version and starts a fresh `[Unreleased]` above it.
 
 ## [Unreleased]
 
+### Added
+- **Coasting downhill**: cruise control now lets the truck roll a little over your set speed before it brakes gently, up to 5 km/h with the Efficiency acceleration style and 1 km/h with Normal. If you use the global limit or the road speed limit, it does not coast past those.
+
 ### Fixed
 
 #### Automatic Emergency Braking (AEB)

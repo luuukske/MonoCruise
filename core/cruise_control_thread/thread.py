@@ -14,6 +14,7 @@ from core.cruise_control_thread.road_limit import RoadLimit
 from core.longitudinal.acc import AdaptiveCruiseController
 from core.longitudinal.base import LongCtx, LongOutput
 from core.longitudinal.cc import CruiseController
+from core.longitudinal.coasting import arbitrate_brake
 from core.longitudinal.limiter import SpeedLimiter
 from core.longitudinal.limiter_override import LimiterPanicOverride
 from core.settings import Settings
@@ -300,7 +301,7 @@ class CruiseControlThread(BaseThread):
                     cc_out = self._cc_ctrl.step(ctx)
                 limiter_out = self._limiter_ctrl.step(ctx)
                 if cc_out.active:
-                    acc_out = self._acc_ctrl.step(ctx, cc_out.wanted_ms2)
+                    acc_out = self._acc_ctrl.step(ctx, cc_out.wanted_ms2, cc_out.brake_ms2)
                 else:
                     self._acc_ctrl.reset()
                     acc_out = LongOutput(None, False)
@@ -321,7 +322,8 @@ class CruiseControlThread(BaseThread):
             )
 
             crawl = self._crawl_follow(self._acc_ctrl, acc_out, wanted_accel, commanding, winner)
-            self._publish_telemetry_command(wanted_accel if commanding else 0.0, crawl)
+            command = wanted_accel if commanding else 0.0
+            self._publish_telemetry_command(command, arbitrate_brake(command, cc_out, limiter_out, acc_out), crawl)
             self._publish_data(commanding, wanted_accel if commanding else 0.0, mode, winner)
             self._maybe_reset_mapper_on_commanding_end(commanding, paused=bool(paused))
 
@@ -332,13 +334,7 @@ class CruiseControlThread(BaseThread):
             self._maybe_reset_mapper_on_commanding_end(False)
 
     def teardown(self) -> None:
-        try:
-            tel = registry.get_thread("telemetry_thread")
-            with tel.data._lock:
-                tel.data.commanded_accel_ms2 = 0.0
-                tel.data.commanded_crawl_follow = False
-        except (KeyError, AttributeError):
-            pass
+        self._publish_telemetry_command(0.0)
         self._request_mapper_reset()
         logger.debug("cruise_control_thread teardown complete")
 
@@ -431,7 +427,7 @@ class CruiseControlThread(BaseThread):
     def _cut_positive_gas_bid(out: LongOutput) -> tuple[LongOutput, bool]:
         """Clamp a positive m/s² bid to 0. Returns (out, True) if gas was cut."""
         if out.active and out.wanted_ms2 is not None and out.wanted_ms2 > 0.0:
-            return LongOutput(0.0, True), True
+            return LongOutput(0.0, True, out.brake_ms2), True
         return out, False
 
     def _apply_neutral_gas_hold(
@@ -636,11 +632,13 @@ class CruiseControlThread(BaseThread):
             if cc.target_speed_kmh is None:
                 self._capture_target(cc, tel["speed_ms"])
 
-    def _publish_telemetry_command(self, wanted_accel_ms2: float, crawl_follow: bool = False) -> None:
+    def _publish_telemetry_command(self, wanted_accel_ms2: float, brake_ms2: float = 0.0,
+                                   crawl_follow: bool = False) -> None:
         try:
             tel = registry.get_thread("telemetry_thread")
             with tel.data._lock:
                 tel.data.commanded_accel_ms2 = float(wanted_accel_ms2)
+                tel.data.commanded_brake_accel_ms2 = float(brake_ms2)
                 tel.data.commanded_crawl_follow = bool(crawl_follow)
         except (KeyError, AttributeError):
             pass

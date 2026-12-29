@@ -34,6 +34,41 @@ owns PID state only.
   the way up by the selected profile's jerk. Negative bids keep the plain
   `Settings.cc_accel_min_ms2` clamp and are never rate-limited.
 
+### Coasting (`coasting.py`, Efficiency and Normal)
+
+The truck may roll up to `coast_over_kmh` above the set speed before CC brakes: 5 km/h with
+Efficiency (promised for v1.2 in GitHub discussion 25), 1 km/h with Normal (Lukas,
+2026-12-29), none with Sport. There is no setting and nothing on the panel, by decision.
+The first drive swung 7 over and 2 under; the fix below was confirmed in game the same day
+(2026-12-29).
+
+- CC publishes two bids. `wanted_ms2` is the bid it always had and drives the gas.
+  `brake_ms2` is a higher one that holds the top speed, and only the brake follows it.
+  Between them the mapper uses neither pedal (`core/sending_thread/README.md`, Coasting).
+  Do not replace the pair with a "no gas above the set speed" switch: on a flat road it
+  switches on and off around the set speed.
+- `CoastBand` allows `0.25 x (top speed - speed)`, so the brake fades in on its own: late on
+  a mild hill, from about 2 km/h over on a 5 % one. It was 0.8, which left a light brake no
+  time to build. Keep it under half of `cc_kp`: steeper than CC's own slope, the brake bid
+  meets the normal one a few km/h over and the band switches off mid-brake.
+- The top is the lower of set speed + 5 and `global_limit_kmh` (the driver's limit and the
+  road limit). A set speed at the limit gets no band, and the limiter's own bid caps the
+  brake bid as well.
+- A lowered set speed closes the band until the truck has slowed to it: pressing minus on
+  a hill must brake as before.
+- The orchestrator takes the lowest bid for the brake too, and only CC's own is raised, so
+  ACC and the limiter brake as before. A bend caps the brake bid from the moment it asks for
+  less than the band allows, but its braking starts from `wanted_ms2`: started from the
+  higher bid, a bend seen late was braked for 0.75 s later.
+- On Sport the allowance is 0, `brake_ms2` stays `None` and nothing changes.
+
+The closed-loop hill model (`tests/longitudinal/coast_sim.py`) uses a light brake that gives
+0.42 of its curve 0.8 s late, as fitted on that drive; with an ideal brake it hid the
+overshoot. In it, Efficiency tops out within 0.1 km/h of +5 on 3 to 8 % and at +5.9 on 12 %,
+with one brake application. Normal, whose band leaves less room, reaches +1.6 on 5 % and
++2.6 on 8 % before it settles at +1.
+Enforced by `tests/longitudinal/test_coasting.py`.
+
 ## Acceleration envelope (`accel_envelope.py`)
 
 `Settings.cc_accel_max_ms2` used to be the accel ceiling: a flat 1.0 m/s² at every

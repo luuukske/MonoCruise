@@ -325,7 +325,14 @@ class CornerCommand:
     def reset(self) -> None:
         self._command = None
 
-    def step(self, demand: float | None, cruise_bid: float, dt: float, brake_floor: float) -> float | None:
+    def step(
+        self, demand: float | None, cruise_bid: float, dt: float, brake_floor: float,
+        coast_bid: float | None = None,
+    ) -> float | None:
+        """*coast_bid*: the higher bid the brake follows while CC coasts, which the bend must cap too."""
+        gas_bid = cruise_bid
+        if coast_bid is not None and coast_bid > cruise_bid:
+            cruise_bid = coast_bid
         if not 0.0 <= dt <= 0.5 or not math.isfinite(cruise_bid):
             self.reset()
             return None
@@ -337,6 +344,9 @@ class CornerCommand:
             previous = cruise_bid
         else:
             previous = self._command
+        if gas_bid < cruise_bid and not releasing:
+            # Braking for a bend starts where it would without coasting, never up in the band.
+            previous = min(previous, max(gas_bid, demand))
         if releasing:
             if previous >= cruise_bid - step and (dt > 0.0 or previous >= cruise_bid):
                 self.reset()

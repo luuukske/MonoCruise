@@ -25,6 +25,8 @@ class AccelProfile:
     # as a share of the CC brake (`cc_accel_min_ms2`). See README, Corner speed.
     corner_lat_ms2: float = 5.5
     corner_brake_share: float = 0.8
+    # Downhill roll above the set speed before the brake holds it. See README, Coasting.
+    coast_over_kmh: float = 0.0
 
 
 # Same curve family for both comfort profiles, so Efficiency feels like a softer
@@ -37,6 +39,7 @@ EFFICIENCY = AccelProfile(
     rise_jerk_ms3=1.0,
     corner_lat_ms2=4.6,
     corner_brake_share=0.6,
+    coast_over_kmh=5.0,
 )
 
 NORMAL = AccelProfile(
@@ -47,6 +50,7 @@ NORMAL = AccelProfile(
     rise_jerk_ms3=2.0,
     corner_lat_ms2=5.5,
     corner_brake_share=0.8,
+    coast_over_kmh=1.0,
 )
 
 SPORT = AccelProfile(

@@ -1098,6 +1098,7 @@ class SendingThread(BaseThread):
                     if Settings.debug:
                         grip_fields = grip_debug_fields(tel_thread.data)
                     wanted_a = float(tel_thread.data.commanded_accel_ms2)
+                    brake_wanted_a = float(getattr(tel_thread.data, "commanded_brake_accel_ms2", wanted_a))
                     crawl_follow = bool(getattr(tel_thread.data, "commanded_crawl_follow", False))
                     mass_kg = float(tel_thread.data.estimated_total_mass_kg)
                     spd_ms = float(tel_thread.data.speed)
@@ -1212,6 +1213,7 @@ class SendingThread(BaseThread):
                     learn=mapper_learn,
                     freeze_slow_i=hold_freeze_slow_i,
                     cap_mode=(cruise_active_controller == "limiter"),
+                    brake_wanted_ms2=brake_wanted_a,
                 )
                 mapper_gas = float(targets.gas)
                 mapper_brake = float(targets.brake)

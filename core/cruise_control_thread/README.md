@@ -20,6 +20,10 @@ Neutral does not disengage: positive CC/ACC bids are clamped to 0 while
 `auto_neutral_holding` so auto-neutral can see the launch bid and shift to drive.
 Limiter path never sees these.
 
+The published command has a companion, `commanded_brake_accel_ms2`: equal to it except while
+CC coasts (Efficiency), when it is the higher bid the brake follows
+(`core/longitudinal/README.md`, Coasting).
+
 User OPD gas override (cruise mode, limiter active): latch excludes CC/ACC bids so the
 limiter caps the user pedal until gas releases or ego falls below CC target minus margin.
 

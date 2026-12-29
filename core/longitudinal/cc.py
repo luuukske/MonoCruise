@@ -10,6 +10,7 @@ from core.thread_management.registry import registry
 
 from .accel_envelope import resolve_profile, rise_limited_ms2, shape_ceiling_ms2
 from .base import LongCtx, LongitudinalController, LongOutput
+from .coasting import CoastBand
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +66,9 @@ class CruiseController(LongitudinalController):
         self._cc_clutch_active: bool = False
         self._cc_clutch_release_mono: float = -math.inf
         self._cc_prev_d_factor: float = 1.0
+
+        # Efficiency only: the roll allowed above the set speed.
+        self._coast = CoastBand()
 
     # External state: read by the orchestrator for publishing/UI
 
@@ -141,6 +145,7 @@ class CruiseController(LongitudinalController):
         # later starts clean. Target and enabled flag are preserved.
         if not self.active:
             self._reset_runtime_state()
+            self._coast.disengage()
             return LongOutput(None, False)
 
         # External gates: telemetry, pause, device, em_stop
@@ -180,7 +185,11 @@ class CruiseController(LongitudinalController):
             )
         self._prev_bid_ms2 = wanted_accel
 
-        return LongOutput(wanted_accel, True)
+        brake_bid = self._coast.step(
+            wanted_accel, ctx.speed_ms, self._target_kmh, profile.coast_over_kmh,
+            self.global_limit_kmh, accel_min, ctx.dt,
+        )
+        return LongOutput(wanted_accel, True, brake_bid if brake_bid > wanted_accel else None)
 
     def reset(self) -> None:
         self._reset_runtime_state()
@@ -192,6 +201,7 @@ class CruiseController(LongitudinalController):
         self._output_ema_accel_ms2 = None
         self._target_speed_ema_ms = None
         self._prev_bid_ms2 = None
+        self._coast.restart()
 
     # Internals
 

@@ -43,6 +43,18 @@ gearshift integrator freeze, and tuning CSV rows when high-demand estimates unde
   A positive accel bid is never mapped to brake by gravity (downhill launch).
   Positive `slow_integral` leftover from a climb bleeds off when already
   accelerating with no accel bid, so it cannot keep FF on gas over a crest.
+- Coasting (`coast_pedals.py`): `brake_wanted_ms2` is a second, higher bid for the brake
+  alone (`core/longitudinal/README.md`, Coasting). Gas when the bid plus road load asks for
+  pull, brake when the higher one asks for less than the truck's own roll, otherwise both
+  pedals are exactly 0. In between there is no tracking error, so nothing winds up. With no
+  pedal the truck rolls 0.4 to 0.5 m/s² better than the road load says (5102 log ticks), so
+  after 0.8 s without pedals the slow integral moves to the measured roll; without that the
+  brake comes in late. That roll is what the low-speed gas map (`gas_deadband`) also takes
+  off, so when gas takes over, the slow integral gets it back; counted twice, gas started 2
+  km/h under the set speed (2026-12-29). While the brake holds the top, an extra integral
+  (`_BRAKE_KI`) makes up for a light brake giving 40 to 80 % of its curve; without it the
+  truck ran to 7 over. AEB and the hold FSM switch it off for the tick. A brake bid at or
+  below the bid leaves the mapper bit-identical.
 - Adaptive accel/brake estimates learn from load-compensated accel (`raw + road_load`),
   so a slope cannot bias the learned full-pedal capability.
 - Fast-trim anti-windup: while the gas pedal is railed and the truck is still short of

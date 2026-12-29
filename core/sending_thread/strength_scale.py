@@ -38,6 +38,13 @@ def map_capacity(model_cap: float, scale: float, speed_ms: float) -> float:
     return model_cap * applied_scale(scale, speed_ms)
 
 
+def gas_deadband(map_cap: float, offset: float, strength: float) -> float:
+    """Demand the truck covers with no gas; `gas_from_demand` gives no pedal up to here."""
+    if strength <= 1.02 or offset <= 0.0:
+        return 0.0
+    return min(offset, max(map_cap - 0.05, 0.0))
+
+
 def gas_from_demand(
     demand: float, map_cap: float, offset: float, strength: float,
 ) -> float:
@@ -46,7 +53,7 @@ def gas_from_demand(
         return 0.0
     if strength <= 1.02 or offset <= 0.0:
         return demand / map_cap
-    off = min(max(offset, 0.0), max(map_cap - 0.05, 0.0))
+    off = gas_deadband(map_cap, offset, strength)
     slope = max(map_cap - off, 0.05)
     if demand <= off:
         return 0.0
