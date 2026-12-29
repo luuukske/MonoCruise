@@ -279,7 +279,7 @@ Do not treat a held floor as the bypass. That was the case this exists to refuse
 
 ## ACC child (`acc.py`)
 
-The ACC child takes the lower of the following-distance and corner commands. The set-speed PID stays in `CruiseController`. Inner following law:
+The ACC child takes the lowest of the following-distance, corner and red light commands. The set-speed PID stays in `CruiseController`. Inner following law:
 `core/cruise_control_thread/acc_controller.py` and `core/acc/ACC_ARCHITECTURE.md`.
 
 ### Corner speed
@@ -389,3 +389,38 @@ swings; do not trade those for speed. The jittered road (0.2 m of map noise) all
 raised from 4 with the 0.7 m cut (Lukas, 2026-12-14): the count is seed-sensitive and the
 0.9 m cut already gave 6 on half the seeds. Their lateral accel is measured on the
 cut line, and the cut is pinned between the plain radius and the racing line.
+
+### Red lights
+
+`red_light.py` stops ACC for ego's own traffic light (Lukas, 2026-12-29: always on with ACC, no setting and no config
+key, whatever the panel's countdown says; confirmed in game 2026-12-29). It is the only code that drives the truck and
+may read `traffic_light_thread` (`tests/test_traffic_light.py`); AEB never does. It only lowers ACC's bid, never
+raises it, and without a matched light the bid is bit-identical. Which light is ego's: `core/traffic_light/README.md`.
+
+**The stop.** The need is the constant decel that puts the bumper 3 m short of the junction lane's start, where the
+light stands. The gas fades out as the need nears 1 m/s^2 and the brake then holds the need. The distance ignores the
+0.6 s a light brake takes to build, and past 1 m/s^2 the brake is asked for 1.5 times the excess: without both, the
+truck of the 2026-12 log (a light brake gives 42 %, 0.8 s late) ended every stop at 2 m/s^2 or past the line. The last
+10 m at walking pace never pull: following the need there crept up to the line on the gas and braked again.
+
+**Timing.** A red that ends before ego can be there is ignored. One that ends a little later is met at the constant
+decel that reaches the line as it turns green, started early (0.3 m/s^2), so ego rolls through. A green, its yellow
+included, that ends before ego is there is a red. Once braking for one, ego must be able to make it by 15 % more to
+let go.
+
+**Too late.** A need above 1.9 m/s^2 at the first look is left to the driver: no brake at all, rather than one that
+ends in the junction. A stop under way may use up to 3 m/s^2.
+
+**Losing the light.** A light that is no longer matched is kept 1 s on ego's own odometry, then the brake lets go at
+the corner command's jerk limit. Under 3 m/s in the last 10 m a red is kept to its end instead.
+
+**Going again.** At rest within 10 m of a red, ACC holds a bid of 0 until the light is not red and the driver taps the
+gas, set/+ or start: ACC cannot see everything that crosses a junction. The hold outlives a pause, CC off and a lost
+light, so the truck never sets off on its own; moving faster than 1 m/s ends it. Behind a vehicle the standstill hold
+owns the stop, and ego follows it as before.
+
+**The driver.** Gas while it brakes means "drive on": that light is ignored until it has been out of sight for 5 s.
+
+Closed loop: `tests/longitudinal/light_sim.py`, the coasting truck in front of one light. On the recorded drive of
+2026-12-29 it brakes for the four reds ego stopped at, for none of the five greens ego drove through, and for one
+light on the road ahead that ego turned off before.

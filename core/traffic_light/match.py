@@ -46,6 +46,18 @@ class LaneStart:
     number: int
 
 
+@dataclass(frozen=True)
+class StopLine:
+    """Where ego's light stops it, for ACC. Yellow counts into the phase before it, as on the panel."""
+
+    key: tuple
+    # From ego's position to the lane start along the route, at ``t_mono``.
+    metres: float
+    red: bool
+    left_s: float
+    t_mono: float
+
+
 def lane_starts(window) -> list[LaneStart]:
     """Every junction lane in a map window that obeys a light."""
     out = []
@@ -63,7 +75,7 @@ def _facing(start: LaneStart, lights: Sequence[Light], reach_m: float) -> list[L
     """Lights with the lane's number that face its traffic."""
     return [
         a for a in lights
-        if a.kind == LIGHT and a.number == start.number
+        if a.number == start.number and a.kind == LIGHT
         and math.hypot(a.x - start.x, a.z - start.z) < reach_m
         and abs(a.y - start.y) < _LIGHT_HEIGHT_M
         and a.forward[0] * start.dx + a.forward[1] * start.dz > _ALIGNED
@@ -76,57 +88,70 @@ def light_of(start: LaneStart, lights: Sequence[Light]) -> Light | None:
     return hits[0] if len(hits) == 1 else None
 
 
+def _lit_starts(starts: Sequence[LaneStart], lights: Sequence[Light]) -> list[tuple[LaneStart, Light | None]]:
+    """Each lane start with its light, None when unclear; starts whose light the game never placed are dropped."""
+    # A full buffer may have dropped a light, so nothing counts as absent.
+    full = len(lights) >= SLOTS
+    return [
+        (start, light_of(start, hits)) for start in starts
+        if (hits := _facing(start, lights, _ABSENT_M)) or full
+    ]
+
+
 def light_ahead(pts, starts: Sequence[LaneStart], lights: Sequence[Light]) -> tuple[float, Light] | None:
     """First light on a route as ``(metres, light)``; None without one or when its lanes disagree."""
-    met = sorted(((s_m, start) for start in starts if (s_m := _met_at(pts, start)) is not None), key=lambda m: m[0])
-    # A full buffer may have dropped a light, so nothing counts as absent.
-    if len(lights) < SLOTS:
-        met = [(s_m, start) for s_m, start in met if _facing(start, lights, _ABSENT_M)]
-    if not met:
-        return None
-    first = met[0][0]
-    found = {light_of(start, lights) for s_m, start in met if s_m <= first + _SAME_LINE_M}
-    light = found.pop()
-    return None if found or light is None else (first, light)
+    return _first_on(pts, _lit_starts(starts, lights))
 
 
-def _met_at(pts, start: LaneStart) -> float | None:
-    """Arc length where a route runs through a lane start along its direction."""
-    travelled = 0.0
+def _first_on(
+    pts, lit: Sequence[tuple[LaneStart, Light | None]], within_m: float = math.inf,
+) -> tuple[float, Light] | None:
+    """The light of the first stop line where a route runs through a lane start, along its direction."""
+    met: list[tuple[float, Light | None]] = []
+    travelled, first = 0.0, math.inf
     for (ax, az), (bx, bz) in zip(pts, pts[1:]):
+        if travelled > min(within_m, first + _SAME_LINE_M):
+            break
         vx, vz = bx - ax, bz - az
         length = math.hypot(vx, vz)
         if length < 1e-6:
             continue
-        rx, rz = start.x - ax, start.z - az
-        along = (rx * vx + rz * vz) / length
-        if (
-            -0.01 <= along <= length
-            and abs(rx * vz - rz * vx) < _ON_ROUTE_M * length
-            and start.dx * vx + start.dz * vz > _ALIGNED * length
-        ):
-            return travelled + max(0.0, along)
+        for start, light in lit:
+            rx, rz = start.x - ax, start.z - az
+            along = (rx * vx + rz * vz) / length
+            if (
+                -0.01 <= along <= length
+                and abs(rx * vz - rz * vx) < _ON_ROUTE_M * length
+                and start.dx * vx + start.dz * vz > _ALIGNED * length
+            ):
+                at = travelled + max(0.0, along)
+                first = min(first, at)
+                met.append((at, light))
         travelled += length
-    return None
+    found = {light for at, light in met if at <= first + _SAME_LINE_M}
+    if len(found) != 1 or None in found:
+        return None
+    return first, found.pop()
 
 
-def pick(route, starts: Sequence[LaneStart], lights: Sequence[Light]) -> Light | None:
-    """Ego's next light, or None when there is none or the map leaves room for another."""
+def pick(route, starts: Sequence[LaneStart], lights: Sequence[Light]) -> tuple[float, Light] | None:
+    """Ego's next light as ``(metres, light)``, or None when there is none or the map leaves room for another."""
     if route is None or len(route.pts) < 2 or not lights:
         return None
     x, z = route.pts[0]
-    near = [s for s in starts if abs(s.x - x) < _LOOK_M and abs(s.z - z) < _LOOK_M]
-    if not near:
+    lit = _lit_starts([s for s in starts if abs(s.x - x) < _LOOK_M and abs(s.z - z) < _LOOK_M], lights)
+    if not any(light is not None for _, light in lit):
         return None
-    hit = light_ahead(route.pts, near, lights)
+    hit = _first_on(route.pts, lit)
     if hit is None:
         return None
     metres, light = hit
+    limit = metres + _RIVAL_PAST_M
     for other in route.alternatives:
-        rival = light_ahead(other, near, lights)
-        if rival is not None and rival[1].key != light.key and rival[0] < metres + _RIVAL_PAST_M:
+        rival = _first_on(other, lit, limit)
+        if rival is not None and rival[1].key != light.key and rival[0] < limit:
             return None
-    return light
+    return hit
 
 
 def shown(light: Light | None) -> tuple[str, float] | None:

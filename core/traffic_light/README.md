@@ -1,14 +1,15 @@
-# Traffic light countdown
+# Traffic lights
 
-Shows the traffic light ahead of ego on the cruise panel: its colour and the seconds until it changes. Off by default
-(`traffic_light_countdown`), and idle while the panel is off. **Display only**: nothing outside this folder in `core/`
-may read `traffic_light_thread` (`tests/test_traffic_light.py`), so a wrong light can never brake or pull.
+Finds the traffic light ahead of ego, for two readers: the cruise panel's countdown (`TrafficLightData.light`, off by
+default, `traffic_light_countdown`) and ACC's stop at red (`TrafficLightData.stop`, always on with ACC,
+`core/longitudinal/README.md`, Red lights). Idle while neither wants it. Nothing else in `core/` may read
+`traffic_light_thread`, AEB least of all (`tests/test_traffic_light.py`).
 
 | File | Job |
 |---|---|
 | `buffer.py` | reads and decodes `Local\ETS2LASemaphore`, never writes it |
 | `match.py` | which light is ego's, merged yellow, the hold against flicker. Pure functions |
-| `thread.py` | 10 Hz worker, publishes `TrafficLightData.light` |
+| `thread.py` | 10 Hz worker, publishes `TrafficLightData.light` and `.stop` |
 
 The panel side is `ui/cc_panel/light.py` (`ui/cc_panel/README.md`, Traffic light).
 
@@ -44,8 +45,9 @@ The buffer also lists gates (barriers). They are decoded but never matched or sh
 seconds run only for the 4 s it opens or closes and stay at 0 while closed, so there is no time to its next opening
 to count down. Lukas wants no pictogram for them (2026-12-29).
 
-Planned, not built (Lukas, 2026-12-29): ACC reacting to gates and to traffic lights. Until he starts that, this
-folder stays display only.
+Planned, not built (Lukas, 2026-12-29): ACC reacting to gates. The two gates on the measured drive stood 23 and 44 m
+from the nearest map lane and ego passed neither, so which lane a gate blocks is unknown: it needs a recording of a
+drive through some.
 
 ## Hold
 

@@ -300,7 +300,7 @@ def _report_match(frames: list[Frame], game: str) -> None:
         last = frame
         route = router.step(window, frame.x, frame.y, frame.z, *frame.forward)
         began = time.perf_counter()
-        light = hold.step(pick(route, starts, lights), lights, frame.t)
+        light = hold.step(hit[1] if (hit := pick(route, starts, lights)) else None, lights, frame.t)
         cost = max(cost, time.perf_counter() - began)
         said = shown(light)
         panel.append((travelled, frame.t, light.key if said else None, said))

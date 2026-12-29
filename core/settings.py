@@ -99,7 +99,7 @@ class Settings(metaclass=_SingletonMeta):
     panel_y: int = None
     cc_panel_scaling: float = None
     show_cc_ui: bool = True
-    # Countdown of the traffic light ahead on the cruise panel (core/traffic_light). Display only.
+    # Countdown of the traffic light ahead on the cruise panel (core/traffic_light). ACC stops for lights whatever this says.
     traffic_light_countdown: bool = False
     hide_button_action: bool = False
     bar_variable: bool = True

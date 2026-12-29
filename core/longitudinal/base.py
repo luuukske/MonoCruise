@@ -30,6 +30,9 @@ class LongCtx:
     # Maximum brake value sent to the game over the last 0.5 s.
     # See `core/longitudinal/README.md`.
     commanded_brake_recent_max: float = 0.0
+    # The driver's own gas, and a set/+ or start button held: both mean "go" at a green light.
+    user_gas: float = 0.0
+    resume: bool = False
 
 
 @dataclass(slots=True)

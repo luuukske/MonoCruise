@@ -1,4 +1,4 @@
-"""ACC following-distance and corner speed commands. See core/longitudinal/README.md."""
+"""ACC following-distance, corner speed and red light commands. See core/longitudinal/README.md."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from .accel_envelope import resolve_profile
 from .base import LongCtx, LongitudinalController, LongOutput
 from .corner_speed import CornerCommand, CornerPlanner
 from .corner_style import resolve_corner_style, with_corner_style
+from .red_light import RedLight, ego_front_m, stop_line
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,7 @@ class AdaptiveCruiseController(LongitudinalController):
         self._inner = _ACCFollowingDistance()
         self._corner_planner = CornerPlanner()
         self._corner_command = CornerCommand()
+        self._red_light = RedLight()
         self._debug_log: AccDebugLog | None = None
 
     @property
@@ -64,6 +66,12 @@ class AdaptiveCruiseController(LongitudinalController):
         )
         if corner is not None:
             cap_ms2 = min(cap_ms2, corner)
+        light = self._light_cap(
+            ctx, cap_ms2 if cruise_bid_ms2 is None else min(cruise_bid_ms2, cap_ms2),
+            None if cruise_brake_ms2 is None else min(cruise_brake_ms2, cap_ms2),
+        )
+        if light is not None:
+            cap_ms2 = min(cap_ms2, light)
         if Settings.debug:
             self._debug_tick(cap_ms2, free_road, ctx.speed_ms)
         return LongOutput(cap_ms2, True)
@@ -91,6 +99,15 @@ class AdaptiveCruiseController(LongitudinalController):
             logger.debug("corner speed unavailable", exc_info=True)
             return None
 
+    def _light_cap(self, ctx: LongCtx, bid: float, coast_bid: float | None = None) -> float | None:
+        # A fault here must never reach the following cap.
+        try:
+            return self._red_light.step(ctx, stop_line(), bid, coast_bid, ego_front_m(), self._inner._standstill.held)
+        except Exception:
+            self._red_light.reset()
+            logger.debug("red light stop unavailable", exc_info=True)
+            return None
+
     def _debug_tick(self, cap_ms2: float, free_road: float, speed_ms: float) -> None:
         # Queued to the debug CSV writer thread; a logging fault must never reach the cap.
         try:
@@ -103,9 +120,10 @@ class AdaptiveCruiseController(LongitudinalController):
     @property
     def crawl_follow(self) -> bool:
         """Following a lead measured moving, outside the standstill hold. ACC_ARCHITECTURE §10.3."""
-        return self.active and self._inner.crawl_follow
+        return self.active and self._inner.crawl_follow and not self._red_light.binding
 
     def reset(self) -> None:
         self._inner.reset()
+        self._red_light.reset()
         self._corner_planner.reset()
         self._corner_command.reset()

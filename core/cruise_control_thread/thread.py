@@ -245,6 +245,8 @@ class CruiseControlThread(BaseThread):
                 device_lost=bool(device_lost),
                 user_raw_brake=user_raw_brake,
                 commanded_brake_recent_max=commanded_recent_max,
+                user_gas=float(pedal.get("opdgasval", 0.0)),
+                resume=bool(cc_inc or cc_start),
             )
 
             mode = Settings.cc_mode

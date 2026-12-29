@@ -325,6 +325,10 @@ class CornerCommand:
     def reset(self) -> None:
         self._command = None
 
+    def hold_at(self, command: float) -> None:
+        """Start the next step from *command*."""
+        self._command = command
+
     def step(
         self, demand: float | None, cruise_bid: float, dt: float, brake_floor: float,
         coast_bid: float | None = None,

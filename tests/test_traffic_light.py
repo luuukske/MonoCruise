@@ -94,9 +94,9 @@ def test_another_way_ego_could_go_with_its_own_light_hides_both():
     left = ((0.0, 0.0), (-4.0, -45.0), (-4.0, -120.0))
     starts = [_start(0), _start(1, x=-4.0)]
     lights = _lights(_slot(3.0, -50.0, number=0), _slot(-7.0, -50.0, number=1))
-    assert pick(_route(), starts, lights).number == 0
+    assert pick(_route(), starts, lights)[1].number == 0
     assert pick(_route(left), starts, lights) is None
-    assert pick(_route(ROUTE), starts, lights).number == 0
+    assert pick(_route(ROUTE), starts, lights)[1].number == 0
 
 
 def test_without_a_route_or_lights_there_is_nothing_to_pick():
@@ -154,17 +154,17 @@ def rig(monkeypatch):
     """The worker on a stubbed map and buffer, with the option on."""
     t = worker.TrafficLightThread()
     line = LaneLine("prefab", "t", ((0.0, 0.0, -50.0), (0.0, 0.0, -80.0)), 1, 2, 0, 1, 0.0, 1, 0)
-    snap = SimpleNamespace(window=SimpleNamespace(lanes=[pack_lane(line)]), route=_route())
+    snap = SimpleNamespace(window=SimpleNamespace(lanes=[pack_lane(line)]), route=_route(), t_mono=100.0)
     state = SimpleNamespace(snap=snap, lights=_lights(_slot(4.0, -50.0, state=GREEN, left=7.0)), now=100.0)
     t.running = True
     monkeypatch.setattr(worker, "map_snapshot", lambda: state.snap)
     monkeypatch.setattr(worker.time, "monotonic", lambda: state.now)
     monkeypatch.setattr(t._reader, "read", lambda now: state.lights)
     s = Settings.instance()
-    saved = s.traffic_light_countdown, s.show_cc_ui
-    s.traffic_light_countdown, s.show_cc_ui = True, True
+    keys = ("traffic_light_countdown", "show_cc_ui", "acc_enabled", "cc_mode")
+    for key, value in zip(keys, (True, True, False, "Cruise control")):
+        monkeypatch.setattr(s, key, value)
     yield t, state, s
-    s.traffic_light_countdown, s.show_cc_ui = saved
 
 
 def _run(t, state):
@@ -191,12 +191,25 @@ def test_the_worker_is_silent_with_the_option_or_the_panel_off(rig, key):
     assert t.data.light is None
 
 
+def test_acc_gets_the_stop_line_with_the_countdown_and_the_panel_off(rig):
+    t, state, s = rig
+    _run(t, state)
+    assert t.data.stop is None
+    s.traffic_light_countdown, s.show_cc_ui, s.acc_enabled = False, False, True
+    t.loop()
+    assert t.data.light is None
+    assert (t.data.stop.metres, t.data.stop.red, t.data.stop.left_s) == (pytest.approx(50.0), False, 9.0)
+    s.cc_mode = "Speed limiter"
+    t.loop()
+    assert t.data.stop is None
+
+
 def test_the_countdown_is_off_by_default():
     assert Settings.__dataclass_fields__["traffic_light_countdown"].default is False
 
 
-def test_nothing_that_drives_the_truck_reads_the_traffic_light():
-    readers = []
+def test_only_accs_red_light_stop_reads_the_traffic_light():
+    readers = set()
     for path in sorted((REPO / "core").rglob("*.py")):
         if path.parent.name == "traffic_light" or "__pycache__" in path.parts:
             continue
@@ -206,5 +219,5 @@ def test_nothing_that_drives_the_truck_reads_the_traffic_light():
                 or isinstance(node, ast.Constant) and node.value == "traffic_light_thread"
             )
             if named:
-                readers.append(path.relative_to(REPO).as_posix())
-    assert not readers, f"the countdown is display only: {readers}"
+                readers.add(path.relative_to(REPO).as_posix())
+    assert readers == {"core/longitudinal/red_light.py"}

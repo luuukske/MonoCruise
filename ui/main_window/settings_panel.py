@@ -764,7 +764,7 @@ class SettingsPanel(QWidget):
                 c, r, col, s.traffic_light_countdown,
                 callback=lambda v: self._set("traffic_light_countdown", v),
             ),
-            "Seconds until the light ahead changes. Never brakes for you.",
+            "Seconds until the light ahead changes. ACC stops for red either way.",
         )
         self._set_row_visible(self._traffic_light_row, s.show_cc_ui)
 
