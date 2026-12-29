@@ -12,6 +12,11 @@ renames it to the released version and starts a fresh `[Unreleased]` above it.
 
 ## [Unreleased]
 
+### Fixed
+
+#### Automatic Emergency Braking (AEB)
+- **Late or no braking when the vehicle ahead stops hard**: AEB assumed the vehicle ahead could not brake harder than a normal truck, so it could react late or not at all when a TruckersMP player stopped very hard. It now uses how hard they are really braking.
+
 ## [1.2.0-preview.2] - 2026-12-19
 **USE V1.2 EARLY PREVIEWS WITH CARE!**
 

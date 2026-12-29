@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 
 from core.aeb.calibration import DEFAULT as CAL
-from core.aeb.thread import AEBThread
+from core.aeb.thread import AEBThread, _follow_threat_arc_decel
 from core.radar.traffic import build_arc
 from tests.aeb.harness import make_vehicle
 
@@ -136,3 +136,10 @@ def test_jitter_does_not_flag():
         frames.append((now, [v]))
     flags = _drive(_tracker(), frames)
     assert 7 not in flags
+
+
+def test_a_hard_stop_reaches_the_arc_uncapped():
+    """A 6 m/s^2 cap here lost 47 labelled brakes (README, No arc decel cap)."""
+    t = _tracker()
+    flags = _drive(t, _lead_frames(ticks=30, start_speed=20.0, decel=12.0))
+    assert _follow_threat_arc_decel(7, t._follow_tracks, flags, CAL) > 11.0

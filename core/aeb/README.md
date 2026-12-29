@@ -3244,16 +3244,21 @@ latch it used to share with the floor went with it.
 | `follow_threat_hold_s` | 2.0 s | Hold after kinematic qualification |
 | `follow_threat_min_decel_ms2` | 0.8 m/s² | Min own-decel slope to qualify |
 | `follow_threat_max_lat_converge_ms` | 10.0 m/s | Cap on the out-of-lane lat-converge seat; sweep-past is faster |
-| `follow_threat_max_arc_decel_ms2` | 6.0 m/s² | Cap on the decel a flagged lead's arc assumes, the same cap kinematic accel gets in `_accel_to_arc_params` |
 | `follow_threat_evasion_exempt_kmh` | 50 km/h | Ego speed at or below which a flagged lead skips `EgoEvasionFilter` |
 
-**Arc decel cap.** The flagged lead's arc decel is the least-squares slope of its
-speed field over the window, and a TruckersMP speed dip (22 to 11 m/s in a few
-ticks, `08eb7c46`) read as 18.7 m/s² and stopped the arc in ego's lane. Kinematic
-accel was always capped at 6 m/s² on its way into an arc; the follow path was not.
-Capping it the same way (2026-10-24, 2629 clips): one false brake (`e4d8fa91`) and
-two stray brakes in positives (`a104d298`, `d392d507`) went, nothing else moved, and
-the stop-distance envelope is unchanged. A cap at 8 m/s² changed nothing.
+**No arc decel cap.** The flagged lead's arc takes the measured slope of its speed field
+uncapped, unlike kinematic accel (6 m/s² in `_accel_to_arc_params`). A 6 m/s² cap was in
+place from 2026-10-24 because a TruckersMP speed dip (22 to 11 m/s in a few ticks,
+`08eb7c46`) read as 18.7 m/s², but real TruckersMP stops read that hard too. Removed
+2026-12-29 on v1.2.0-preview.2 replays. Without the map (5110 labelled clips) 47 brakes
+inside the labelled window came back (12 of severity 3 or 4), 3 were lost (severity 2 at
+most) and false brakes went 472 -> 476. With the map and the learned path (1921 clips
+where the cap was reached) 39 came back (`cea2147a`, `36fb62b0`, `09aed2ce`, `757151dd` at
+severity 4), 2 were lost (`c82dffee` brakes 0.53 s later, `1c3c5497`) and 3 false brakes
+were added. Known cost: `caed5d33` (sev 5), `b827d431` and `d2c2dd65` brake 0.14 to 0.25 s
+later, as their window opens. The corpus score hid the loss: it counts `geom_engage`,
+which most of these clips still reached. Do not bring a cap back without counting brakes
+in the window.
 
 ### Closed-loop coupling
 
