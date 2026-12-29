@@ -173,6 +173,21 @@ on the triangle to read as a warning rather than a fault. The closest line stays
 - Cost: the triangle, one more tinted vehicle pixmap, and at most one more cached line layer (the layer's box
   follows the vehicle's slot). The cutout masks are the plain ones.
 
+## Traffic light
+
+`update(light=("red" or "green", whole seconds))` or `light=None`. Drawn by `light.py` on the lead speed's line, from
+the left edge a two-digit set speed has, so neither a third digit nor a lead moves it. It slides up from behind the
+set speed like the lead speed, in 0.75 s both ways: a passed light must not linger for the lead's 2 s. The design is
+Lukas's (2026-12-29): a standard traffic light cropped around the lit lamp, which never moves. Red keeps the
+housing's top, green its bottom; the cut end fades out over a dimmed sliver of the yellow lamp, so the outline tells
+the colour too. The seconds are plain white.
+
+- Shown whatever the CC state or mode, with or without a lead; an AEB flash hides it until the flash ends.
+- Red and green are not the AEB red or the limiter green, so neither reads as one of those.
+- A horizontal version for US lights was tried and dropped: vertical is the norm there too, the buffer does not say
+  how a light hangs, and it is wider.
+- Tightest case: two-digit seconds beside a lead at 100 km/h or more, about 5 px apart at 100 % scaling.
+
 ## Lane lines (LDW / LKA)
 
 `update(lane_state=..., lane_side=...)` draws one slanted line on each side of the distance lines, on their

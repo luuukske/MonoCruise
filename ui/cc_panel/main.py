@@ -30,6 +30,7 @@ from core.lane_departure.display import (
     WARN_COLOR,
     LaneLines,
 )
+from ui.cc_panel.light import LightView
 from PySide6.QtCore import Qt, QTimer, Signal, QByteArray, QRectF, QPointF
 from PySide6.QtGui import (
     QPainter,
@@ -93,7 +94,7 @@ _LANE_TICK_MS = 16
 _CLOSE_TRI_SIZE = 0.32
 _CLOSE_TRI_HALO_PX = 4.0
 
-# Sentinel for update(lead_vehicle_speed=...): distinguishes "not provided" from None ("no lead").
+# Sentinel for update(lead_vehicle_speed=..., light=...): distinguishes "not provided" from None ("none").
 _LEAD_UNSET = object()
 
 # Byte offsets of a 32-bit QImage pixel in memory (0xAARRGGBB in native order), for the cutout masks.
@@ -179,6 +180,10 @@ class _PanelWidget(QWidget):
         self._lane_timer.setSingleShot(True)
         self._lane_timer.timeout.connect(self._lane_tick)
 
+        # Runs only while the traffic light slides in or out.
+        self._light_timer = QTimer(self)
+        self._light_timer.timeout.connect(self._light_tick)
+
         self._setup_window()
 
         # QueuedConnection avoids deadlock when update() runs on the GUI thread
@@ -221,6 +226,7 @@ class _PanelWidget(QWidget):
         self._p._blink_running = False
         self._blink_timer.stop()
         self._lane_timer.stop()
+        self._light_timer.stop()
         self.close()
 
     def _on_move(self, x: int, y: int):
@@ -341,6 +347,19 @@ class _PanelWidget(QWidget):
         if new_lead_target != p._lead_anim_target:
             self._start_lead_anim(new_lead_target)
 
+        self._sync_light()
+        self.update()
+
+    def _sync_light(self) -> None:
+        """Show the light the panel was given, never during an AEB flash."""
+        if not self._p._light_view.set(None if self._is_aeb_active() else self._p._light):
+            self._light_timer.stop()
+        elif not self._light_timer.isActive():
+            self._light_timer.start(_LEAD_TICK_MS)
+
+    def _light_tick(self) -> None:
+        if not self._p._light_view.step():
+            self._light_timer.stop()
         self.update()
 
     def _lane_tick(self) -> None:
@@ -376,6 +395,7 @@ class _PanelWidget(QWidget):
         p._hide_icon = False
         p._current_icon = self._load_icon()
         self._blink_timer.stop()
+        self._sync_light()
         self.update()
 
     def _blink_tick(self):
@@ -1321,6 +1341,27 @@ class _PanelWidget(QWidget):
 
         pa.drawPixmap(0, 0, buf)
 
+    def _paint_light(
+        self, pa: QPainter, w: int, h: int, sc: float,
+        set_x: float, set_top_y: float, set_w: int, set_h: int, hidden_baseline: float,
+    ) -> None:
+        """The traffic light on the lead speed's line, at a spot no set speed moves."""
+        p = self._p
+        if p._light_view.visual <= 0.5:
+            return
+        font = QFont(p._font)
+        font.setPixelSize(max(1, int(round(p._font.pixelSize() * _LEAD_FONT_RATIO))))
+        # The left edge a two-digit set speed has; a third digit grows past it.
+        two_digits = QFontMetrics(p._font).horizontalAdvance(f"00 {p._speed_unit}")
+        dpr = self.devicePixelRatio()
+        pad, blur = int(round(_LEAD_MASK_PAD_BASE * sc)), int(round(_LEAD_MASK_BLUR_BASE * sc))
+        margin = pad + 2 * blur
+        p._light_view.paint(
+            pa, (w, h), dpr, sc, font, set_x + set_w - two_digits,
+            hidden_baseline, set_top_y - _LEAD_GAP_PX_BASE * sc - QFontMetrics(font).descent(),
+            self._get_lead_eraser(set_w, set_h, pad, blur, dpr), QPointF(set_x - margin, set_top_y - margin),
+        )
+
     # tinting
 
     def _tinted(self, pm: QPixmap, color: QColor) -> QPixmap:
@@ -1401,8 +1442,8 @@ class _PanelWidget(QWidget):
 
         text_x = float(icon_x - p._icon_spacing - tw)
         text_y_baseline_default = float((h - fm.height()) // 2 + fm.ascent())
-        # Set speed slides down for lead speed above; float baseline avoids mid-animation snap.
-        set_y_shift = _LEAD_SHIFT_PX_BASE * sc * p._lead_visual
+        # Set speed slides down for what stands above it; float baseline avoids mid-animation snap.
+        set_y_shift = _LEAD_SHIFT_PX_BASE * sc * max(p._lead_visual, p._light_view.visual)
         text_y_baseline = text_y_baseline_default + set_y_shift
 
         # Set-speed pixmap blit for sub-pixel slide (_draw_pixmap_subpixel).
@@ -1410,8 +1451,9 @@ class _PanelWidget(QWidget):
         text_top_y = text_y_baseline - fm.ascent()
         self._draw_pixmap_subpixel(pa, text_pm, text_x, text_top_y)
 
-        # lead vehicle speed (above set, soft-masked under set text)
+        # traffic light and lead vehicle speed (above set, soft-masked under set text)
         set_text_top_y = text_y_baseline - fm.ascent()
+        self._paint_light(pa, w, h, sc, text_x, set_text_top_y, int(tw), int(fm.height()), text_y_baseline_default)
         self._paint_lead(
             pa, w, h, sc,
             text_x, set_text_top_y, int(tw), int(fm.height()),
@@ -1828,6 +1870,10 @@ class cc_panel:
         self._lead_anim_dur_s = 0.0
         self._lead_anim_easing = _ease_out_cubic
 
+        # Traffic light ahead: ("red" or "green", whole seconds), None hides it.
+        self._light: tuple[str, int] | None = None
+        self._light_view = LightView(_ease_out_cubic, _ease_out_quad)
+
         # Vehicle vertical position + size animation state.
         # None = uninitialised; snap to target on first paint instead of animating.
         self._vehicle_visual_y: float | None = None
@@ -1880,6 +1926,7 @@ class cc_panel:
         lane_side: int | None = None,
         lane_alert: bool | None = None,
         close_warn: bool | None = None,
+        light=_LEAD_UNSET,
     ):
         """Update the display. Thread-safe, never drops changes. Safe to call at high..."""
         d: dict = {}
@@ -1911,6 +1958,8 @@ class cc_panel:
             d["lane_alert"] = bool(lane_alert)
         if close_warn is not None:
             d["close_warn"] = bool(close_warn)
+        if light is not _LEAD_UNSET:
+            d["light"] = light
         if complete_update:
             d["_complete_update"] = True
         if not d:

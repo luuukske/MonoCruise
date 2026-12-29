@@ -39,6 +39,8 @@ class LaneLine:
     lane_count: int = 0
     lateral_m: float = 0.0
     travel: int = 0
+    # Traffic light a junction lane obeys (LocalCurve.semaphore_id), -1 for none.
+    semaphore_id: int = -1
 
 
 @dataclass(frozen=True)
@@ -144,6 +146,7 @@ def iter_lane_lines(
                 len(desc.curves),
                 0.0,
                 1,
+                curve.semaphore_id,
             )
 
 

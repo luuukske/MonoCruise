@@ -54,6 +54,8 @@ class MapLane:
     lateral_m: float
     # +1 traffic runs in point order, -1 against, 0 unknown (LaneLine.travel).
     travel: int = 0
+    # Traffic light a junction lane obeys, numbered within its junction; -1 for none.
+    semaphore_id: int = -1
 
 
 @dataclass(frozen=True)
@@ -312,7 +314,7 @@ def pack_lane(line: LaneLine) -> MapLane | None:
         line.kind, pts, tuple(p[1] for p in line.points),
         min(xs), max(xs), min(zs), max(zs),
         line.prefab_id, line.uid, line.lane_index, line.lane_count, line.lateral_m,
-        line.travel,
+        line.travel, line.semaphore_id,
     )
 
 

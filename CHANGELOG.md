@@ -14,6 +14,7 @@ renames it to the released version and starts a fresh `[Unreleased]` above it.
 
 ### Added
 - **Coasting downhill**: cruise control now lets the truck roll a little over your set speed before it brakes gently, up to 5 km/h with the Efficiency acceleration style and 1 km/h with Normal. If you use the global limit or the road speed limit, it does not coast past those.
+- **Traffic light countdown**: the cruise control panel can show the light ahead with the seconds until it changes. Turn it on under Show set speed on screen. It only shows when MonoCruise is sure which light is yours, and it never brakes for you.
 
 ### Fixed
 

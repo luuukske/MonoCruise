@@ -752,10 +752,21 @@ class SettingsPanel(QWidget):
             "Show set speed on screen:",
             lambda c, r, col: new_checkbutton(
                 c, r, col, s.show_cc_ui,
-                callback=lambda v: self._set("show_cc_ui", v),
+                callback=self._on_show_speed_toggled,
             ),
             "just drag it across the screen to move",
         )
+
+        # Sits on the panel, so its row goes when the panel is off.
+        self.chk_traffic_light, _, self._traffic_light_row = self._field_with_subtext(
+            "Traffic light countdown:",
+            lambda c, r, col: new_checkbutton(
+                c, r, col, s.traffic_light_countdown,
+                callback=lambda v: self._set("traffic_light_countdown", v),
+            ),
+            "Seconds until the light ahead changes. Never brakes for you.",
+        )
+        self._set_row_visible(self._traffic_light_row, s.show_cc_ui)
 
         # CC UI scaling
         new_label(p, self._r(0), 0, "Cruise Control UI scaling:")
@@ -1252,6 +1263,10 @@ class SettingsPanel(QWidget):
             logger.debug("registry lookup failed for %s", name, exc_info=True)
             return None
 
+    def _on_show_speed_toggled(self, checked: bool) -> None:
+        self._set("show_cc_ui", checked)
+        self._set_row_visible(self._traffic_light_row, checked)
+
     def _on_acc_toggled(self, checked: bool) -> None:
         if checked:
             self.chk_acc.blockSignals(True)
@@ -1733,6 +1748,8 @@ class SettingsPanel(QWidget):
         self.chk_autospeedtarget.setChecked(s.autospeedtarget_variable)
         self.chk_hold_reset.setChecked(s.long_press_reset)
         self.chk_show_speed.setChecked(s.show_cc_ui)
+        self.chk_traffic_light.setChecked(s.traffic_light_countdown)
+        self._set_row_visible(self._traffic_light_row, s.show_cc_ui)
         self.opt_scaling.setCurrentText(str(s.cc_panel_scaling) if s.cc_panel_scaling else "100%")
 
         self.opt_accel_style.blockSignals(True)

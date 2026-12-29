@@ -41,6 +41,8 @@ class LocalCurve:
     start_lane: int
     end_node: int
     end_lane: int
+    # Traffic light this lane obeys, numbered within its prefab; -1 for none.
+    semaphore_id: int = -1
 
 
 @dataclass(frozen=True)
@@ -175,7 +177,7 @@ def _curve_at(blob: bytes, base: int, index: int) -> LocalCurve | None:
     eqw, _eqx, eqy, _eqz = parts[16:20]
     return LocalCurve(
         sx, sy, sz, _yaw(sqw, sqy), ex, ey, ez, _yaw(eqw, eqy),
-        start_node, start_lane, end_node, end_lane,
+        start_node, start_lane, end_node, end_lane, parts[31],
     )
 
 

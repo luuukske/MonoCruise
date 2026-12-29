@@ -97,6 +97,7 @@ if __name__ != "__mp_main__":
     from core.radar.thread import RadarThread
     from core.map_thread.thread import MapThread
     from core.lane_departure.thread import LaneDepartureThread
+    from core.traffic_light.thread import TrafficLightThread
     from core.aeb.thread import AEBThread
     from core.acc.thread import ACCThread
     from core.aeb.debug_window import AEBDebugWindow
@@ -495,6 +496,7 @@ def main() -> None:
         AEBThread(),
         ACCThread(),
         LaneDepartureThread(),
+        TrafficLightThread(),
     ]
 
     for w in workers:

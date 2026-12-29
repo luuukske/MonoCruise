@@ -39,6 +39,7 @@ from core.usage_hours import (
     prompt_is_due,
     record_prompt_dismissed,
 )
+from ui.cc_panel.light import light_ahead
 from ui.cc_panel.main import cc_panel as CcPanel
 from ui.main_window.banner import BannerState, BannerWidget
 from ui.main_window.confirmation_overlay import show_confirmation
@@ -643,11 +644,12 @@ class MonoCruiseWindow(QMainWindow):
         display_mode = self._cc_panel_display_mode(cc_mode_raw)
         unit = unit_label()
         text = format_kmh(target_kmh)
+        light = light_ahead()
 
         update_snap = (
             text, display_mode, cruise_enabled, aeb_cue, acc_on,
             acc_locked, acc_truck, gap_level, lead_speed, unit, lane_state, lane_side, lane_alert,
-            close_warn,
+            close_warn, light,
         )
         if self._cc_panel_update_snap != update_snap:
             self._cc_panel_update_snap = update_snap
@@ -666,6 +668,7 @@ class MonoCruiseWindow(QMainWindow):
                 lane_side=lane_side,
                 lane_alert=lane_alert,
                 close_warn=close_warn,
+                light=light,
             )
 
         if should_show:
