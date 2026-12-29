@@ -12,6 +12,18 @@ renames it to the released version and starts a fresh `[Unreleased]` above it.
 
 ## [Unreleased]
 
+## [1.1.4] - 2026-12-29
+### Added
+- **Gas and brake on one axis**: pedals that share one stick axis, resting in the middle with brake one way and gas the other, can be connected by tapping the brake and then the gas.
+
+### Fixed
+- **Pedals died on startup on some PCs**: MonoCruise could report a crash as soon as it opened and then stop reading the pedals until you restarted it. It now keeps reading them when the display driver will not start.
+- **AEB could treat a stopped or crashing TruckersMP trailer as moving**: when another truck passed beside a stopped trailer, AEB could give the trailer that truck's speed, parked trailers could pick up a passing truck's speed too, and a crash seen on the truck was not applied to its trailer. Trailers are now matched to the truck actually pulling them, using TruckersMP's own trailer link where available, and a crash on either part counts for the whole rig.
+- **AEB braked for cars turning out of a side road**: a car pulling out and turning into the oncoming lane looked like it would swing into your lane, so AEB could brake hard as it straightened out beside you. AEB now expects the turn to finish and stays quiet unless that path actually reaches your lane.
+- **AEB braked for stopped traffic around a bend**: a queue standing on a bend ahead, including one waiting in the oncoming lane, could look like it was in your lane. AEB now reads the bend from the way the stopped vehicles face and from the line the queue forms.
+- **AEB braked while you steered past something at walking pace**: in yards, junctions and tight turns AEB assumed the truck could barely steer at low speed, or that the turn would wrap on into parked vehicles beside it, so it braked for things you were clearly turning around. It now allows for the steering a slow truck really has and ignores vehicles you are pulling away from.
+- **AEB missed some vehicles heading straight for you**: a TruckersMP car crossing your path, an oncoming car drifting into your lane, or a vehicle beside you veering in could be written off as passing clear. AEB now also checks the line each vehicle is really closing on and brakes when it is coming at you up close.
+
 ## [1.1.4-preview.1] - 2026-11-04
 ### Added
 - **Gas and brake on one axis**: pedals that share one stick axis, resting in the middle with brake one way and gas the other, can be connected by tapping the brake and then the gas.
