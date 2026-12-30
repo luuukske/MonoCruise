@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from core.la.lane_model import LaneModel
 from core.radar.ego_geometry import REF_HALF_LENGTH_M, REF_HALF_WIDTH_M, REF_PATH_ORIGIN_M
 
+from .next_lane import CLEAR, STRICT
+
 SIDE_NONE = 0
 SIDE_LEFT = 1
 SIDE_RIGHT = 2
@@ -71,6 +73,12 @@ class Tuning:
     min_rumble_s: float = 1.0
     max_rumble_s: float = 4.0
     out_far_m: float = 1.5
+    # Toward a lane going our way: room past the line while it is empty, and how deep a warning still makes sense.
+    clear_extra_m: float = 0.35
+    clear_drift_ms: float = 0.8
+    out_lane_m: float = 0.75
+    changed_s: float = 3.0
+    crossed_s: float = 5.0
     grace_s: float = 0.3
     max_age_s: float = 0.25
     blinker_hold_s: float = 2.0
@@ -104,6 +112,7 @@ class Frame:
     ``path_m`` is the rear axle group ahead of the origin (negative: behind), the point that rolls along the heading.
     ``lanes`` is the map's lane window around ego; only the lane keeping assist reads it.
     ``unsafe_left`` / ``unsafe_right``: side traffic makes moving over that way unsafe (side_traffic.py).
+    ``past_left`` / ``past_right``: what lies past that line (next_lane.py).
     """
 
     t: float
@@ -128,6 +137,8 @@ class Frame:
     lanes: object | None = None
     unsafe_left: bool = False
     unsafe_right: bool = False
+    past_left: str = STRICT
+    past_right: str = STRICT
 
 
 def unsafe_toward(frame, side: int) -> bool:
@@ -164,6 +175,7 @@ class _Side:
     blink_until: float = -_INF
     delib_until: float = -_INF
     intent_until: float = -_INF
+    crossed_until: float = -_INF
     latched: bool = False
     armed_warn: bool = True
     armed_close: bool = True
@@ -193,6 +205,9 @@ class _Edge:
     fit_out: bool = True
     homing: bool = False
     back: bool = False
+    clear_slow: bool = False
+    changed: bool = False
+    out_m: float = _INF
 
     @property
     def margin(self) -> float:
@@ -392,6 +407,7 @@ class LaneDetector:
         self._kappas: deque[tuple[float, float]] = deque()
         self._lane_since: float | None = None
         self._last_right0: float | None = None
+        self._changed_t = -_INF
 
     def _clear_active(self) -> None:
         self._active = SIDE_NONE
@@ -406,7 +422,7 @@ class LaneDetector:
         self._clear_active()
         for st in self._sides.values():
             st.latched = False
-            st.blink_until = st.delib_until = st.intent_until = -_INF
+            st.blink_until = st.delib_until = st.intent_until = st.crossed_until = -_INF
 
     def _off(self, reason: str, kmh: float) -> Decision:
         self.edges = {}
@@ -497,11 +513,14 @@ class LaneDetector:
         if self._lane_since is None:
             self._lane_since = t
         if self._last_right0 is not None and abs(right0 - self._last_right0) > tn.lane_jump_m:
+            # The line just crossed says nothing until the truck is inside the new lane, or for a few seconds.
+            came_from = SIDE_RIGHT if right0 > self._last_right0 else SIDE_LEFT
             self._clear_track()
-            self._lane_since = t
+            self._lane_since = self._changed_t = t
             self._clear_active()
-            for st in self._sides.values():
+            for side, st in self._sides.items():
                 st.latched = False
+                st.crossed_until = t + tn.crossed_s if side == came_from else -_INF
         self._last_right0 = right0
         # Heading against the lane at the rear axle: from the origin a steady bend reads as kappa * d of drift outward.
         ax, az = f.x + fx * f.path_m, f.z + fz * f.path_m
@@ -581,7 +600,8 @@ class LaneDetector:
         drift_right, psi_rate, acc_right, psi, ready, fit_right, kappa_change = motion
         st = self._sides[side]
         bend = bend_allowance(peak, tn)
-        allow = tn.warn_overlap_m + bend
+        past = STRICT if tn.test_mode else f.past_left if side == SIDE_LEFT else f.past_right
+        allow = tn.warn_overlap_m + (max(bend, tn.clear_extra_m) if past == CLEAR else bend)
         gap = min(g for g, _ in rows)
         margin = gap + allow
         if lamp or f.hazards:
@@ -599,6 +619,7 @@ class LaneDetector:
         # Back just inside the warning line re-arms the side; it never has to recentre.
         if margin >= tn.rearm_m:
             st.latched = False
+            st.crossed_until = -_INF
             if st.inside_since is None:
                 st.inside_since = t
             if t - st.inside_since >= tn.rearm_hold_s:
@@ -617,7 +638,7 @@ class LaneDetector:
             hard = "intent"
         elif evading:
             hard = "evade"
-        elif st.latched:
+        elif st.latched or st.crossed_until > t:
             hard = "latched"
         unsafe = unsafe_toward(f, side)
         if unsafe:
@@ -645,13 +666,16 @@ class LaneDetector:
             inner_slow=peak >= tn.steer_bend_kappa and drift < tn.inner_drift_ms,
             fit_out=not math.isfinite(fit_right) or sign * fit_right >= tn.fit_drift_ms,
             homing=drift <= -tn.home_ms, back=back,
+            clear_slow=past == CLEAR and drift < tn.clear_drift_ms,
+            changed=t - self._changed_t < tn.changed_s and not unsafe and not tn.test_mode,
+            out_m=tn.out_lane_m if past != STRICT else tn.out_far_m,
         )
 
     def _want(self, e: _Edge) -> int:
         """The level this edge asks for: at or past the warning line, or closing on it fast enough."""
         tn = self.tune
         if e.margin <= 0.0:
-            return LEVEL_WARN if e.gap > -tn.out_far_m else LEVEL_NONE
+            return LEVEL_WARN if e.gap > -e.out_m else LEVEL_NONE
         near = e.margin <= tn.approach_range_m
         return LEVEL_CLOSE if e.close and near and e.tlc <= tn.approach_tlc_s else LEVEL_NONE
 
@@ -661,6 +685,10 @@ class LaneDetector:
             return e.hard
         if level == LEVEL_CLOSE and e.inner_slow:
             return "inner_slow"
+        if level == LEVEL_CLOSE and e.clear_slow:
+            return "clear_lane"
+        if level == LEVEL_CLOSE and e.changed:
+            return "lane_change"
         if level == LEVEL_CLOSE and not e.fit_out:
             return "no_drift"
         if level == LEVEL_WARN and (e.returning or e.homing):
@@ -679,7 +707,7 @@ class LaneDetector:
             keep = e.margin <= 0.0 and not e.hard and not e.returning
         else:
             keep = e.margin > 0.0 and e.tlc <= tn.approach_tlc_s * tn.approach_hold and not e.hard
-        over = age >= tn.max_rumble_s or (self._level == LEVEL_WARN and e.gap <= -tn.out_far_m)
+        over = age >= tn.max_rumble_s or (self._level == LEVEL_WARN and e.gap <= -e.out_m)
         if over:
             due = True
         elif keep:

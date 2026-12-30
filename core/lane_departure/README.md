@@ -126,12 +126,14 @@ A truck centre more than three half lanes from the route is `off_route`.
 | `bend_sharp` | lane curvature of 1/90 m or more |
 | `inner_slow` | approach cue only: the inside edge of a bend of R 500 or tighter, drifting at under 0.8 m/s; the line warning still applies |
 | `no_drift` | approach cue only: the truck is not drifting toward the line at 0.2 m/s by the lane fit; the line warning still applies |
+| `clear_lane` | approach cue only: an empty lane going our way past that line and a drift under 0.8 m/s; the line warning still applies |
+| `lane_change` | approach cue only: first 3 s after moving into another lane; the line warning still applies |
 | `correcting` | the wheel turned home (`steer_away`, less the lane's own turn) by enough to stop within 0.15 m past the warning line |
 | `blinker` | that side's lamp (or hazards) is on, or went off under 2 s ago; not toward an unsafe lane (Side traffic) |
 | `deliberate` | the wheel moved toward that edge by 0.06 of lock or more over the last 2 s, or at 0.3 per second or more over 0.3 s; held 1 s |
 | `intent` | the heading toward that edge is 1.2 degrees or more and the wheel moved toward it (0.015 of lock net over 2 s, or 0.06 per second), turning into a bend included; held 2 s |
 | `evade` | a hard wheel move in either direction (0.15 of lock net over 2 s, or 0.6 per second over 0.3 s) mutes both sides for 2 s: a swerve and its counter-steer |
-| `latched` | reached the warning line while blinking or steering deliberately: silent until back inside it. `deliberate`, `intent` and `latched` do not mute toward an unsafe lane either (Side traffic) |
+| `latched` | reached the warning line while blinking or steering deliberately, or just crossed it into this lane (5 s at most): silent until back inside it. `deliberate`, `intent` and `latched` do not mute toward an unsafe lane either (Side traffic) |
 | `returning` | moving toward the lane centre: 0.07 m/s or more keeps a line warning from starting, 0.2 m/s ends a running one (the cue needs a drift toward the edge anyway) |
 | `bend_inner` | not a mute: the tyre is over the inside line but within the bend allowance (reported for tuning) |
 
@@ -200,6 +202,37 @@ roughly: most lane changes made without a blinker will rumble. The first thresho
 moments, either direction, and silently ate warnings; 0.06 and 0.3 per second cut that to about
 10 % and under 10 %; an evasive swerve should still clear them (not measured). The log line of each warning
 carries `steer_net` and `steer_peak` so they can be tuned on real drives.
+
+## The next lane
+
+A line with an empty lane going our way behind it is the one place where drifting a bit over does no harm, so
+the warning gives it a little room there (Lukas, 2026-12-30; confirmed in game). `next_lane.py` says per
+side what lies past the line, and the detector reads it as `Frame.past_left` / `past_right`:
+
+- **Clear**: the map shows a lane going ego's way there now and for the next 3 s, no vehicle (parked ones too)
+  is in it or reaches into it within 10 m of the rig, and none gets to the rig within 5 s. It has to hold for
+  1 s, and is lost at once. The line warning then starts 0.25 m past the line instead of 0.1 m before it
+  (`clear_extra_m`; the inside allowance of a bend does not add to it), and the approach cue only for a run of
+  0.8 m/s or more (`clear_lane`). So touching the line is fine, being over it is not.
+- **Lane**: such a lane with traffic about. The warning starts at the usual place.
+- **Strict** (empty string): the road's edge, an oncoming lane, unknown, no map, or a vehicle beside the rig.
+  Nothing changes there. Never give the edge or an oncoming lane the room.
+
+Toward a clear or a plain lane a warning also ends, and never starts, once the body is 0.75 m past the line
+(`out_lane_m`, 1.5 m elsewhere): by then the truck is changing lanes, not leaving one.
+
+**After a lane change** the warning went off for the lane just entered. When the router moves to the next lane,
+the line that was crossed is `latched` until the truck has been inside it, or for 5 s (`crossed_s`: a truck left
+straddling it is warned then), and neither line gives the approach cue for 3 s (`lane_change`), because arriving
+in a lane looks like running toward its far line. The line warning stays. An unsafe lane (Side traffic) lifts
+both, as it does the other mutes.
+
+The pulse shares all of it, so toward an empty lane LKA starts up to 0.35 m later too.
+
+Replayed on the local AEB clips with the map (2026-12-30, clips with blinker data): 347 warnings before, 331
+after, none new; 12 of the 16 fewer were toward a lane going our way, the rest around lane changes. The road's
+edge is about half of all warnings and keeps its place. The clips are recorded around AEB moments, so calm driving is not represented. The remaining
+warnings within 6 s of a lane change have a vehicle beside or a real drift back.
 
 ## Curves
 

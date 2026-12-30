@@ -27,7 +27,7 @@ _DISABLED_REASONS = frozenset({
 # Armed. The mutes of a single close call (blinker, steering, returning) stay armed so a lane change does not flicker.
 _STANDBY_REASONS = frozenset({
     "clear", "warn", "approach", "blinker", "deliberate", "intent", "evade", "latched", "returning",
-    "bend_inner", "inner_slow", "no_drift", "correcting", "unarmed",
+    "bend_inner", "inner_slow", "clear_lane", "lane_change", "no_drift", "correcting", "unarmed",
 })
 
 HOLD_S = 1.0

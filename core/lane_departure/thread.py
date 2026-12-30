@@ -121,7 +121,8 @@ class LaneDepartureThread(BaseThread):
         repeat = frame is not None and frame.t == self._last_frame_t and frame.age_s <= self._detector.tune.max_age_s
         side = self._step_side(frame, repeat) if ldw or lka else SideState()
         if frame is not None:
-            frame = replace(frame, unsafe_left=side.left is not None, unsafe_right=side.right is not None)
+            frame = replace(frame, unsafe_left=side.left is not None, unsafe_right=side.right is not None,
+                            past_left=side.past_left, past_right=side.past_right)
         decision = Decision()
         if ldw or lka:
             decision = replace(self._last_decision, started=False) if repeat else self._detector.update(frame)

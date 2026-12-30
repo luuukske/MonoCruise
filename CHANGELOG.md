@@ -17,6 +17,9 @@ renames it to the released version and starts a fresh `[Unreleased]` above it.
 - **Traffic light countdown**: the cruise control panel can show the light ahead with the seconds until it changes. Turn it on under Show set speed on screen. It only shows when MonoCruise is sure which light is yours.
 - **ACC stops for red lights**: with map data, ACC brakes gently for your own red light, eases off early when it is about to change, and waits at the line. Tap the gas or the set/+ button to go once it is green. It only acts on a light it is sure of, so keep watching the lights yourself.
 
+### Changed
+- **Calmer lane departure warning**: you can now touch the line next to an empty lane without a rumble, and changing lanes sets it off less often. Going over the line still warns, and nothing changes at the road edge or next to oncoming traffic.
+
 ### Fixed
 
 #### Automatic Emergency Braking (AEB)

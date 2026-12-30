@@ -7,11 +7,12 @@ LDW/LKA acting there shows as an alert. See core/lane_departure/README.md, "Side
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from core.road_layout.ego_route import route_behind
 
 from . import edges as edge_kinds
+from .next_lane import STRICT, NextLane
 
 BESIDE = "beside"
 # Catching us from behind (we are being overtaken), being caught up by us (we overtake it), or coming the other way.
@@ -67,6 +68,9 @@ class SideState:
     left: Hit | None = None
     right: Hit | None = None
     reason: str = "off"
+    # What lies past each line for the warning (next_lane.py): strict, a lane going our way, or an empty one.
+    past_left: str = STRICT
+    past_right: str = STRICT
 
     def at(self, side: int) -> Hit | None:
         return self.left if side == LEFT else self.right
@@ -193,6 +197,7 @@ class SideTraffic:
         self._behind_for: tuple | None = None
         self._behind_at: tuple[float, float] | None = None
         self._held: dict[int, tuple[Hit | None, float]] = {s: (None, -math.inf) for s in _SIDES}
+        self._next = NextLane()
         self.rig_length_m = math.nan
 
     def reset(self) -> None:
@@ -200,6 +205,7 @@ class SideTraffic:
         self._behind_for = None
         self._behind_at = None
         self._held = {s: (None, -math.inf) for s in _SIDES}
+        self._next.reset()
 
     def update(self, t: float, ego: Ego | None, vehicles, skip_ids, route, window) -> SideState:
         tn = self.tune
@@ -218,12 +224,20 @@ class SideTraffic:
         leaving: dict[int, set[int]] = {s: set() for s in _SIDES}
         lanes: dict[tuple[int, int], str] = {}
         reach = tn.reach_m + rig[1] - rig[0] + 20.0
+        bodies = []
         for v in vehicles or ():
             vid = getattr(v, "id", None)
-            if vid in skip_ids or getattr(v, "is_parked", False):
+            if vid in skip_ids:
                 continue
+            parked = getattr(v, "is_parked", False)
             for corners, speed in _vehicle_boxes(v):
-                judged = self._judge(frame, rig, ego, corners, speed, v, reach, window, lanes)
+                place = self._place(frame, ego, corners, reach)
+                if place is None:
+                    continue
+                bodies.append((corners, speed, place))
+                if parked:
+                    continue
+                judged = self._judge(frame, rig, ego, corners, speed, v, place, window, lanes)
                 if judged is None:
                     continue
                 side, hit, exiting = judged
@@ -231,7 +245,14 @@ class SideTraffic:
                     leaving[side].add(hit.vid)
                 elif _more_urgent(hit, found.get(side)):
                     found[side] = hit
-        return self._out(t, "clear", found, leaving)
+        state = self._out(t, "clear", found, leaving)
+        here = frame.locate(ego.x, ego.z, tn.locate_slack_m)
+        if here is None:
+            self._next.reset()
+            return state
+        past = self._next.update(t, frame, rig, window, int(getattr(route, "lane_index", -1)), here[0], ego.speed_ms,
+                                 bodies)
+        return replace(state, past_left=past[LEFT], past_right=past[RIGHT])
 
     def _frame(self, route, window, ego: Ego) -> LaneFrame:
         """Ego's lane from ``behind_route_m`` behind to ``ahead_route_m`` ahead, along travel."""
@@ -270,17 +291,19 @@ class SideTraffic:
         self.rig_length_m = max(ss) - min(ss)
         return min(ss), max(ss), min(ds), max(ds)
 
-    def _judge(self, frame, rig, ego, corners, speed, v, reach, window, lanes) -> tuple[int, Hit, bool] | None:
-        """``(side, hit, leaving)`` for a body that makes a side unsafe, ``leaving`` when it clears the zone in time."""
-        tn = self.tune
+    def _place(self, frame: LaneFrame, ego: Ego, corners, reach: float) -> tuple | None:
+        """``(centre x, centre z, arc length, metres right, tangent x, tangent z)`` of a body, None out of reach."""
         cx = 0.25 * sum(c[0] for c in corners)
         cz = 0.25 * sum(c[1] for c in corners)
         if math.hypot(cx - ego.x, cz - ego.z) > reach:
             return None
-        here = frame.locate(cx, cz, tn.locate_slack_m)
-        if here is None:
-            return None
-        s_c, d_c, tx, tz = here
+        here = frame.locate(cx, cz, self.tune.locate_slack_m)
+        return None if here is None else (cx, cz, *here)
+
+    def _judge(self, frame, rig, ego, corners, speed, v, place, window, lanes) -> tuple[int, Hit, bool] | None:
+        """``(side, hit, leaving)`` for a body that makes a side unsafe, ``leaving`` when it clears the zone in time."""
+        tn = self.tune
+        cx, cz, s_c, d_c, tx, tz = place
         if abs(d_c) > tn.far_m:
             return None
         fx = 0.5 * (corners[0][0] + corners[1][0]) - 0.5 * (corners[2][0] + corners[3][0])
@@ -336,6 +359,8 @@ class SideTraffic:
         return side, hit, exiting
 
     def _out(self, t: float, reason: str, found: dict[int, Hit], leaving=None) -> SideState:
+        if reason != "clear":
+            self._next.reset()
         sides: dict[int, Hit | None] = {}
         for side in _SIDES:
             hit = found.get(side)
