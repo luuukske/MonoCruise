@@ -160,7 +160,7 @@ class _Rig:
         monkeypatch.setattr(self.thread._tracker, "update", lambda **_: list(self.leads))
 
     def _radar(self):
-        return ([], [], 0.0, 0.0, 0.0, 0.0, V, 0.0, 0.0, self.paused, self.t, frozenset(), None)
+        return ([], [], 0.0, 0.0, 0.0, 0.0, V, 0.0, 0.0, self.paused, self.t, frozenset(), None, 0.0)
 
     def run(self, seconds: float) -> bool:
         for _ in range(round(seconds / DT)):

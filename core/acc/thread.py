@@ -20,6 +20,9 @@ from .tracker import ACCTracker, LeadInfo, effective_score
 
 logger = logging.getLogger(__name__)
 
+# A network answer older than this no longer picks the lead (README §12).
+_SCENE_MAX_AGE_S = 0.5
+
 
 @dataclass
 class ACCData(ThreadData):
@@ -59,6 +62,8 @@ class ACCData(ThreadData):
     debug_road_model: RoadModel = field(default_factory=RoadModel)
     # (world points, trust) of the fused map path, or None without a map (debug window).
     debug_map_path: tuple | None = None
+    # True while the scene network picks the leads, False while the tracker does (README §12).
+    scene_leads: bool = False
 
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
@@ -73,6 +78,7 @@ class ACCThread(BaseThread):
         self._tracker = ACCTracker()
         self._close_follow = CloseFollow()
         self._last_snapshot_t: float = 0.0
+        self._scene_leads = False
 
     def setup(self) -> None:
         logger.debug("acc setup complete")
@@ -90,6 +96,23 @@ class ACCThread(BaseThread):
         except (KeyError, AttributeError):
             logger.debug("aeb thread unavailable; ACC keeps the map path")
             return None
+
+    def _read_scene_scores(self, t_kin: float) -> dict[int, float] | None:
+        """The scene network's lock scores, or None to let the tracker pick the leads (README §12). Never raises."""
+        scores = None
+        try:
+            scene = registry.get_thread("scene_thread")
+            if scene.is_alive():
+                with scene.data._lock:
+                    snap = scene.data.snapshot
+                if snap is not None and snap.settled and abs(t_kin - snap.t) <= _SCENE_MAX_AGE_S:
+                    scores = snap.scores
+        except (KeyError, AttributeError, TypeError):
+            scores = None
+        if (scores is not None) != self._scene_leads:
+            self._scene_leads = scores is not None
+            logger.debug("acc leads now from the %s", "scene network" if self._scene_leads else "tracker")
+        return scores
 
     def teardown(self) -> None:
         self._close_follow.reset()
@@ -128,6 +151,7 @@ class ACCThread(BaseThread):
                     rt.data.t_mono,
                     frozenset(getattr(rt.data, "off_surface_ids", frozenset())),
                     getattr(rt.data, "ego_geometry", None),
+                    getattr(rt.data, "ego_t_kin", 0.0),
                 )
         except AttributeError:
             return None
@@ -171,7 +195,7 @@ class ACCThread(BaseThread):
             return
 
         (vehicles, trailer_vehicles, ex, ey, ez, eyaw, espeed, esteer,
-         ekappa, paused, t_radar, off_ids, geometry) = snap
+         ekappa, paused, t_radar, off_ids, geometry, t_kin) = snap
 
         # Nested trailers (road-train trailers behind the first) ride in a
         # separate radar list; score them alongside top-level vehicles.
@@ -192,6 +216,8 @@ class ACCThread(BaseThread):
 
         bl_left, bl_right = self._read_blinkers()
         ego_prediction = self._read_ego_prediction()
+        # The scene thread stamps its answers with the same clock.
+        scene_scores = self._read_scene_scores(t_kin if t_kin > 0.0 else t_radar)
 
         try:
             leads = self._tracker.update(
@@ -207,6 +233,7 @@ class ACCThread(BaseThread):
                 ego_geometry=geometry if isinstance(geometry, EgoGeometry) else None,
                 map_snapshot=self._read_map(),
                 ego_prediction=ego_prediction,
+                scene_scores=scene_scores,
             )
         except Exception:
             logger.exception("acc tracker update failed; holding previous leads")
@@ -233,12 +260,16 @@ class ACCThread(BaseThread):
         t_mono: float,
     ) -> None:
         primary = leads[0] if leads else None
+        lead_ids = {lead.vehicle.id for lead in leads}
         debug_components = {
             vid: {
                 "score": st.score,
                 "effective_score": effective_score(st),
+                "scene_score": st.scene_score,
+                "lead": vid in lead_ids,
                 "failsafe": st.failsafe.authority,
                 "failsafe_reason": st.failsafe.reason,
+                "failsafe_score": st.failsafe_score,
                 "in_path": st.in_path,
                 "lat": st.last_lat,
                 "dist_m": st.dist_m,
@@ -291,6 +322,7 @@ class ACCThread(BaseThread):
             self.data.lead_score = primary.score if primary is not None else 0.0
             self.data.t_mono = t_mono
             self.data.debug_components = debug_components
+            self.data.scene_leads = self._scene_leads
             self.data.debug_blinker = self._tracker.last_b_eff
             self.data.debug_ego_kappa = self._tracker.last_ego_kappa_used
             self.data.debug_corridor_half = self._tracker.last_corridor_half

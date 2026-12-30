@@ -15,6 +15,7 @@ from core.road_layout.learned_path import apply_prediction
 from core.road_layout.path_context import build_path_context
 from core.radar.ego_path import EGO_POSITION_HISTORY_LEN
 from core.radar.traffic import Vehicle
+from core.scene_net.locks import STOPPED_MS
 
 from .blinker import (
     BLINKER_OFFSET_M,
@@ -108,8 +109,8 @@ _ROAD_TRUST_MIN: float = 0.05
 
 
 def effective_score(st: "TrackState") -> float:
-    """Published score: the scorer's own, floored by an active failsafe rescue."""
-    return max(st.score, st.failsafe_score)
+    """Published score: the network's when it judged this vehicle, else our own; floored by the failsafe."""
+    return max(st.score if st.scene_score is None else st.scene_score, st.failsafe_score)
 
 
 def _direction_weight(yaw_diff_deg: float) -> float:
@@ -191,6 +192,8 @@ class TrackState:
     failsafe_score: float = 0.0
     last_failsafe_lat: float = 0.0
     last_scored_lead_mono: float = float("-inf")
+    # The scene network's lock score (README §12); None leaves this track to ``score``.
+    scene_score: float | None = None
 
 
 @dataclass(slots=True)
@@ -396,6 +399,7 @@ class ACCTracker:
         ego_geometry: EgoGeometry | None = None,
         map_snapshot=None,
         ego_prediction=None,
+        scene_scores: dict[int, float] | None = None,
     ) -> list[LeadInfo]:
         """Tick the tracker. Returns up to PUBLISHED_LEADS in-lane leads, closest first (after trailer swap).
 
@@ -831,6 +835,13 @@ class ACCTracker:
         b_eff = self._blinker.maybe_collapse(b_eff, sticky_in_corridor=sticky_in)
         self.last_b_eff = b_eff
 
+        for vid, st in self.tracks.items():
+            said = scene_scores.get(vid) if scene_scores is not None else None
+            v = id_to_vehicle.get(vid)
+            # A stopped vehicle counts when either of the two holds it (README §12).
+            if said is not None and v is not None and abs(v.speed) < STOPPED_MS:
+                said = max(said, st.score)
+            st.scene_score = said
         leads = self._top_leads(
             id_to_vehicle, vehicles, ego_fwd_x, ego_fwd_z, ego_speed_ms,
         )

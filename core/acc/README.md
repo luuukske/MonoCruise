@@ -1799,6 +1799,7 @@ classification, which §8 rule 2 keeps separate from ACC's history fit.
         blinker_b_eff: float     # gated blinker scalar the controller arbitrates on
         ego_lat_vel_ms: float    # signed lateral vel (right +) for stage-2 commit
         close_follow_warn: bool  # followed closer than 0.7 s for a while (§11), display only
+        scene_leads: bool        # the scene network picked these leads, not the tracker (§12)
         t_mono: float            # radar t_mono the snapshot is tied to
         _lock: threading.Lock
 
@@ -1807,7 +1808,7 @@ classification, which §8 rule 2 keeps separate from ACC's history fit.
     @dataclass
     class LeadInfo:
         vehicle: Vehicle            # shared ref: READ ONLY
-        score: float                # accumulated score, floored by §10's rescue
+        score: float                # the network's or the tracker's (§12), floored by §10's rescue
         dist_m: float               # longitudinal distance along ego heading
         rel_speed_ms: float         # effective_speed - ego_speed (signed)
         effective_speed_ms: float   # tractor speed when vehicle is a TMP trailer
@@ -1843,6 +1844,7 @@ before doing any further work:
 
     radar_thread    : produces RadarData.
     telemetry_thread: produces blinkerLeft / blinkerRight.
+    scene_thread    : the network's lock scores, when it has any (§12).
     acc_thread      : this module; exposes in-lane leads.
     cruise_control_thread: will consume acc_thread.data.leads
                             for gap-based accel control (not yet
@@ -1931,3 +1933,47 @@ following on its own does not set it; the margin is that 5 m alone (0.2 s at
 5 m/s (18 km/h) ego is treated as not following.
 
 Enforced by `tests/acc/test_close_follow.py`.
+
+---
+
+## 12. Leads from the scene network (`core/scene_net/`)
+
+Since 2026-12-29 (Lukas, after a shadow drive) the scene network decides which vehicles are in ego's lane.
+`ACCThread` reads `scene_thread`'s lock scores each frame and hands them to `ACCTracker.update` as
+`scene_scores`. They replace `st.score` where leads are published (`effective_score`), and nothing else:
+
+- `dist_m`, speeds, trailer matching, the bend pose screen and the five-lead limit are the tracker's, so a
+  vehicle without a track is never a lead.
+- The failsafe (§10) floors the network's score as it floored the tracker's.
+- The blinker rule (R15) applies on top: an indicated candidate outside the unshifted corridor stays out of
+  `leads[]` although the network counts the target lane as ego's as soon as ego signals. `indicated_lead` and
+  stage 2 still run on the tracker's scores.
+
+**The tracker is the fallback and runs in full all the time.** It picks the leads whenever the network's last
+answer is over 0.5 s from this frame on radar's kinematic clock, the thread or its process is gone, or the
+network started, reloaded or jumped under a second ago (`settled`). Its scores never read the network's, so
+without an answer the leads are bit-identical to before. A vehicle the network did not judge (it reads the 20
+that say most) keeps the tracker's score. There is no config key for any of this, by decision.
+
+**A stopped vehicle counts when either of the two holds it.** On the drive of 2026-12-29 the network alone
+missed the nearest stopped vehicle in lane in 32 % of frames above 20 km/h, the tracker in 29 %, both together
+in 16 %: the tracker remembers a vehicle it followed until it stopped. Phantom leads rose by 0.1 to 0.15 points
+and stay well under the tracker's own. Letting either hold moving vehicles too brings back all of the
+tracker's phantom leads, so keep it to stopped ones.
+
+What ACC published, before and after the switch, on 160 clips from 6 December on that chose none of these rules
+(`tools/scene_net/shadow_replay.py`, with and without `--tracker`; percent):
+
+| | Map: before | Map: after | No map: before | No map: after |
+|---|---|---|---|---|
+| Frames with a phantom lead | 4.4 | 2.3 | 3.7 | 2.4 |
+| Frames with a missed lead | 14.2 | 14.8 | 23.0 | 18.8 |
+| Moving in lane, bend 30 degrees and over | 33.8 | 45.1 | 22.6 | 38.3 |
+| Stopped in the next lane | 5.6 | 6.7 | 3.6 | 7.9 |
+| Phantom lead, blinker on | 7.2 | 2.2 | 6.5 | 2.4 |
+| Missed lead, blinker on (about 113 frames) | 23.9 | 31.0 | 28.1 | 36.8 |
+
+The closest lead changed and dropped out as often as before (13 and 1.9 times a minute).
+
+`ACCData.scene_leads` says who picked this frame's leads. `debug_components` keeps the tracker's `score` beside
+`scene_score`, and `effective_score` is the published one. Enforced by `tests/acc/test_scene_leads.py`.

@@ -100,6 +100,7 @@ if __name__ != "__mp_main__":
     from core.traffic_light.thread import TrafficLightThread
     from core.aeb.thread import AEBThread
     from core.acc.thread import ACCThread
+    from core.scene_net.thread import SceneThread
     from core.aeb.debug_window import AEBDebugWindow
 
     from ui.main_window import create_main_window
@@ -497,6 +498,7 @@ def main() -> None:
         ACCThread(),
         LaneDepartureThread(),
         TrafficLightThread(),
+        SceneThread(),
     ]
 
     for w in workers:
