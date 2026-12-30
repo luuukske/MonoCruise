@@ -613,6 +613,8 @@ static void hook_effect(void *fx) {
         if (!g_set_vt[i]) {
             void **slot = &vt[VT_SET_PARAMS];
             void *cur = *slot;
+            // ETS2LA can hook this slot first, blocking MonoCruise's rumble and steering.
+            // Keep ets2la_plugin.dll for traffic while ETS2LA adds a handshake.
             if (!in_dinput(cur)) {
                 return;
             }
