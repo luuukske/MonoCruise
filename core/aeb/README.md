@@ -276,6 +276,7 @@ what ACC uses.
 | `core/aeb/mover_scan.py` | `scan_arcs`: the arcs and horizons `OutOfLaneParallelFilter` scans for lane entry (§3, mover lane-entry scan). |
 | `core/aeb/overlap_ghosts.py` | `OverlapGhostHold`: bodies deep inside ego, skipped as ghosts until they separate (§4). |
 | `core/aeb/avoidability.py` | `AvoidabilityGate`, which ends a guess-based drop of a parked body at the braking deadline (§3, Avoidability gate). |
+| `core/aeb/trapped_crosser.py` | `trapped_crosser`: a slow TMP crosser no pedal takes out of ego's way (§3, Trapped crosser). |
 | `core/aeb/road_paths.py` | Ego's road path and road-ahead targets' bent arcs from the map worker's routes (Road-bent trajectories), and ego's lane frame (Map lane rules). |
 | `core/aeb/lane_track.py` | Where a body sits against ego's own track along its map lane: `lane_sight`, `on_ego_track`, `clear_of_ego_track`, `lane_keep_free` (Map lane rules). |
 | `core/aeb/lane_keep.py` | `LaneKeepFilter`, the last stage (Map lane rules). |
@@ -1155,6 +1156,58 @@ Measured and not kept:
 `tests/aeb/harness.py::evaluate_frame` builds its context without a LOS track
 or `clearance_fn`, so the gate fails closed there and scenarios see the bare
 stages. The gate's own cases are in `tests/aeb/test_avoidability_gate.py`.
+
+### Trapped crosser
+
+`core/aeb/trapped_crosser.py`, 2026-12-31, asked for by Lukas after a TruckersMP
+arcade session, confirmed in game. `TmpCrossTrafficFilter` guesses that a
+crossing player clears the lane, and every exception to that guess left out slow
+ones: its LOS keep needs 6 m/s, the TMP crossing scope needs a car coming at ego, and
+the stage itself only passes below 1 m/s. So a truck creeping across ego's lane was
+ignored until it had nearly stopped there (`1c4c050c` broadside at 6 km/h, dropped
+from 32 m to 14 m; `42d9e585` at 14 km/h, dropped from 19 m to 12 m).
+
+A TMP body is trapped when all of these hold:
+
+- it is neither co-directional nor head-on, moves at 6 m/s or less
+  (`trapped_crosser_max_speed_ms`) and is within `trapped_crosser_range_m` (60 m);
+- the braking deadline has passed (the gate's own test);
+- its rectangle meets ego's, ego unbraked on its own arc, whether it brakes at 4 m/s^2,
+  accelerates at 2 m/s^2, does half of either or holds its speed, over 2.5 s. When it
+  reads as turning, both the turn and the straight path must hit, because the turn may
+  be yaw jitter. An overlap at t = 0 is a ghost or a body alongside, never trapped.
+
+The verdict does two things. The gate around `TmpCrossTrafficFilter` lets the body
+through, and a trapped body engages after `trapped_crosser_confirm_s` (0.20 s) instead
+of the oblique 0.60 s, dropped before or not. `f5671cd3` needs only the second: the
+truck could have driven clear until it stopped, and an earlier drop had restarted the
+wait. There is no lower speed bound for that reason. The LOS veto, latches, warn gates
+and every other stage are untouched, and `avoidability_gate_tmp_cross` False still
+gives the bare stage.
+
+Brake onsets (no map): `1c4c050c` 4.48 s to 3.35 s (TTC 0.36 to 1.41 s), `42d9e585`
+4.48 to 3.87 (0.35 to 0.95), `f5671cd3` 5.80 to 5.46 (0.80 to 1.15; still too late to
+stop from 84 km/h).
+
+Measured on 3363 labelled TMP clips without the map: `bdcfb9ad` late to TP, `25b5ec08`
+FN to TP, 25 positives earlier by a median 0.32 s, for one new FP (`6dbc64df`, an
+auto-tagged background clip where the driver braked too; Lukas accepted that brake) and
+one stray onset (`b0e194f0`).
+With the map (3068 of 3364 clips match one): `bdcfb9ad` late to TP, 18 positives
+earlier by a median 0.37 s, and the same single FP and stray; no positive lost or later.
+`25b5ec08` already brakes there and gains 0.52 s, and the three arcade clips brake at
+the same moments as without the map. Two clips that were false brakes already brake
+0.4 s earlier (`2f1e6377`, `b9c6fb70`).
+The speed cap was chosen on the same clips it was scored on.
+
+Measured and not kept: no speed cap, 8 positives recovered for 16 new FP and 5 strays;
+11 of those 16 are oncoming trucks keeping their lane round a bend, which read as
+crossing. Pedal limits of 6 and 3 m/s^2, 6 recovered for 14 FP. Overriding the other
+guess stages as well, no more recovered for 5 more FP. Do not raise the cap without a
+corpus run and Lukas's review.
+
+Cost: 0.3 ms median and under 2 ms worst per call, only for a body that already passed
+every cheaper test. Enforced by `tests/aeb/test_trapped_crosser.py`.
 
 ### Road-bent trajectories
 
@@ -2353,7 +2406,8 @@ aeb.snapshot                       # AEBSnapshot: full debug state
      sweeps, mutual-turn passes) whose corpus phantoms qualify ≤ ~0.15 s.
      A TMP crosser the avoidability gate released, on a measured line within
      0.3 m of ego's centre, waits `tmp_cross_gate_confirm_s` (0.20 s) instead
-     ("Avoidability gate", crosser confirm).
+     ("Avoidability gate", crosser confirm). So does a trapped crosser
+     (`trapped_crosser_confirm_s`, 0.20 s, "Trapped crosser").
      **Lapse tolerance (occupancy window).** The confirm window is not a
      hard-reset timer. `OccupancyConfirm` (`core/aeb/confirm.py`) tracks the
      per-frame qualification over a trailing window and fires when the

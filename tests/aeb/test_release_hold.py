@@ -55,7 +55,8 @@ def test_the_hold_follows_the_engagement_length(ratio, floor, span, hold):
 
 
 def _blip_clip(ego_ms: float, gap_m: float, on_from: int, on_frames: int, n: int = 90,
-               x0: float = 0.0, yaw_deg: float = 180.0, speed: float = 0.0) -> Clip:
+               x0: float = 0.0, yaw_deg: float = 180.0, speed: float = 0.0,
+               is_tmp: bool = False) -> Clip:
     """Ego on +Z; a 6 m body ``gap_m`` ahead of ego's front for ``on_frames`` frames only.
 
     Yaw 180 drives with ego, 0 faces it, -90 crosses toward +X; it moves along its yaw at ``speed``."""
@@ -71,7 +72,7 @@ def _blip_clip(ego_ms: float, gap_m: float, on_from: int, on_frames: int, n: int
             k = (i - on_from) * dt * speed
             flat: list = [x0 + fx * k, BODY_DATUM_FRAC * _BODY_H, z_body + fz * k, *quat,
                           2.5, _BODY_H, 6.0, speed, 0.0]
-            flat += [0, 3, 0, 0] + [0.0] * 30
+            flat += [0, 3, int(is_tmp), 0] + [0.0] * 30
         else:
             flat = list(_EMPTY_SLOT)
         for _ in range(39):

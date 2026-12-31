@@ -163,6 +163,13 @@ class AvoidabilityGate:
     def apply(self, ctx: FilterContext) -> FilterResult:
         res = self._inner.apply(ctx)
         cal = self._cal
+        if (res.suppressed and self._crossing and cal.avoidability_gate_enabled
+                and cal.avoidability_gate_tmp_cross):
+            # Local import: the trapped test builds on this module's deadline.
+            from core.aeb.trapped_crosser import trapped_crosser
+            if trapped_crosser(ctx, cal):
+                ctx.deadline_released = True
+                return _PASS
         parked = not (self._oncoming or self._crossing)
         # A parked body the map holds on ego's own track is not beside ego's path (README lane track).
         if (res.suppressed and parked and cal.lane_track_stationary

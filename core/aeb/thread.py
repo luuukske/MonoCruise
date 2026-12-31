@@ -40,6 +40,7 @@ from core.aeb.clip_schema import AEBTickRecord, AEBWarmState, ConsumedContext, L
 from core.aeb.warning_player import WarningPlayer
 from core.aeb.avoidability import lane_track_dead, measured_stationary
 from core.aeb.overlap_ghosts import OverlapGhostHold
+from core.aeb.trapped_crosser import trapped_crosser
 from core.aeb.lane_track import (
     LaneTrackHold, clear_of_ego_track, keeps_own_lane, lane_change_clear, lane_drivable, lane_sight,
     on_ego_track,
@@ -1597,6 +1598,7 @@ class AEBThread(BaseThread):
         nearcertain_geom_ids: set[int] = set()
         # Released TMP crossers on a line deep inside ego (README TMP crossing scope).
         crossing_released_ids: set[int] = set()
+        trapped_ids: set[int] = set()
         # Colliding ids whose pose sits in ego's lane band, for the warn gate.
         ego_lane_colliding_ids: set[int] = set()
         # Warn-gate evidence classes: oncoming, and a full lane off the ego arc.
@@ -2100,6 +2102,8 @@ class AEBThread(BaseThread):
                             and getattr(ctx, "crossing_released", False)
                             and d_miss_v is not None and d_miss_v <= cal.tmp_cross_gate_confirm_miss_m):
                         crossing_released_ids.add(v.id)
+                    if trapped_crosser(ctx, cal):
+                        trapped_ids.add(v.id)
                     # Warn classes add latency only (README warn classes). A clear threat
                     # is never oncoming traffic.
                     if (head_on or near_head_on) and not (clear_threat or near_threat):
@@ -2428,6 +2432,8 @@ class AEBThread(BaseThread):
             confirm_window_s = cal.aeb_engage_confirm_s
         elif any(vid in crossing_released_ids for vid in colliding_ids):
             confirm_window_s = cal.tmp_cross_gate_confirm_s
+        elif any(vid in trapped_ids for vid in colliding_ids):
+            confirm_window_s = cal.trapped_crosser_confirm_s
         else:
             confirm_window_s = cal.aeb_engage_confirm_oblique_s
         instant_engage = (

@@ -344,6 +344,8 @@ class FilterContext:
     deadline_released: bool = False
     # The TMP crossing scope released this drop (README avoidability gate, TMP crossing scope).
     crossing_released: bool = False
+    # No pedal takes this crosser out of ego's way; None until asked (README Trapped crosser).
+    trapped: bool | None = None
 
     # Map second opinion (README lane track): the body in ego's lane frame, and how long
     # it has sat on ego's own track. None and 0 without a map.

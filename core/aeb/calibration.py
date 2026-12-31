@@ -429,6 +429,16 @@ class AEBCalibration:
     tmp_cross_gate_confirm_s: float | None = 0.20
     tmp_cross_gate_confirm_miss_m: float = 0.3
 
+    # Slow TMP crosser past the braking deadline that ego hits whether it brakes or
+    # accelerates this hard: never dropped, and engages after this confirm (README Trapped crosser).
+    trapped_crosser_enabled: bool = True
+    trapped_crosser_max_speed_ms: float = 6.0
+    trapped_crosser_range_m: float = 60.0
+    trapped_crosser_brake_ms2: float = 4.0
+    trapped_crosser_accel_ms2: float = 2.0
+    trapped_crosser_horizon_s: float = 2.5
+    trapped_crosser_confirm_s: float = 0.20
+
     # Clearance-based required decel (README continuous-decel). False restores
     # the pre-clearance relative-frame path and is how the corpus is A/B'd.
     clearance_required_enabled: bool = True

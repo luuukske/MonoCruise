@@ -107,6 +107,10 @@ instance to `build_pipeline(cal)` or `evaluate_frame(frame, cal)`.
 | `tmp_cross_gate_min_fwd_dot` | −0.9 | Crossing scope: crossers down to this; below it a head-on car counts only on ego's path |
 | `tmp_cross_gate_head_on_lat_m` | 0.5 m | Crossing scope head-on band off ego's path (1.0: +1 TP +1 FP; 1.5: +2 TP +4 FP) |
 | `tmp_cross_gate_confirm_s` / `_confirm_miss_m` | 0.20 s / 0.3 m | Engage confirm for a released crosser on a measured line this close to ego's centre (None: oblique 0.40 s). `249e9d51` 3.75 s to 3.54 s for +3 FP; 0.30 s any line 3.65 s +2; 0.10 s 3.45 s +5; 0.06 s +5 |
+| `trapped_crosser_enabled` | true | A slow TMP crosser that hits ego on every pedal is never dropped by TmpCross past the braking deadline, and engages after the short confirm |
+| `trapped_crosser_max_speed_ms` / `_range_m` | 6.0 m/s / 60 m | Scope. No speed cap: +6 positives, +15 FP, mostly oncoming trucks in a bend |
+| `trapped_crosser_brake_ms2` / `_accel_ms2` / `_horizon_s` | 4.0 / 2.0 m/s² / 2.5 s | Hardest pedal its driver is credited with, and how far ahead it is checked. 6 / 3 recovered 2 fewer positives for 2 fewer FP without the cap |
+| `trapped_crosser_confirm_s` | 0.20 s | Engage confirm for a trapped crosser instead of the oblique one |
 | `co_same_turn_lookahead_scale` | 0.5 | Extended lookahead fraction of horizon |
 | `diverge_dip_samples` | 8 | `_is_approaching` window samples for the in-lane pass-through dip check |
 | `aeb_engage_confirm_s` | 0.06 s | Sustained-qualification wait for near-certain engagement entries (3rd tick at 30 Hz) |
