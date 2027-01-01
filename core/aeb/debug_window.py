@@ -158,6 +158,13 @@ class AEBDebugWindow(QWidget):
         rx, rz = _w2e(wx, wz, ex, ez, ey)
         return _e2s(rx, rz, self.width() / 2.0, self.height() * 0.75)
 
+    def _ws_all(self, pts, ex: float, ez: float, ey: float) -> list[tuple[float, float]]:
+        """``_ws`` for many points at once."""
+        cx, cy = self.width() / 2.0, self.height() * 0.75
+        c, s = math.cos(-ey), math.sin(-ey)
+        return [(cx - ((ex - x) * c - (z - ez) * s) * _PPM, cy + ((ex - x) * s + (z - ez) * c) * _PPM)
+                for x, z in pts]
+
     def _sw(self, sx: float, sy: float, ex: float, ez: float, ey: float) -> tuple[float, float]:
         """Screen pixel back to world metres. The ego rotation is its own inverse."""
         rx = (self.width() / 2.0 - sx) / _PPM
@@ -455,8 +462,8 @@ class AEBDebugWindow(QWidget):
         if len(left) < 2:
             return
 
-        s_left = [self._ws(x, z, ex, ez, ey) for x, z in left]
-        s_right = [self._ws(x, z, ex, ez, ey) for x, z in right]
+        s_left = self._ws_all(left, ex, ez, ey)
+        s_right = self._ws_all(right, ex, ez, ey)
 
         # A corridor wholly outside the widget costs nothing to skip.
         xs, ys = zip(*(s_left + s_right))
@@ -465,10 +472,14 @@ class AEBDebugWindow(QWidget):
 
         l_pts = [QPointF(*pt) for pt in s_left]
         r_pts = [QPointF(*pt) for pt in s_right]
+        # A straight edge needs its two ends only.
+        straight = arc.is_straight
 
         p.setPen(Qt.NoPen)
         p.setBrush(QBrush(fill_color))
-        p.drawPolygon(QPolygonF(l_pts + r_pts[::-1]))
+        p.drawPolygon(QPolygonF(
+            [l_pts[0], l_pts[-1], r_pts[-1], r_pts[0]] if straight else l_pts + r_pts[::-1]
+        ))
 
         if edge_color is None:
             ec = QColor(fill_color)
@@ -490,8 +501,12 @@ class AEBDebugWindow(QWidget):
             c.setAlpha(max(int(ec.alpha() * (1.0 - (mid + 1) / n)), 8))
             pen.setColor(c)
             p.setPen(pen)
-            p.drawPolyline(QPolygonF(l_pts[i0:i1 + 1]))
-            p.drawPolyline(QPolygonF(r_pts[i0:i1 + 1]))
+            if straight:
+                p.drawLine(l_pts[i0], l_pts[i1])
+                p.drawLine(r_pts[i0], r_pts[i1])
+            else:
+                p.drawPolyline(QPolygonF(l_pts[i0:i1 + 1]))
+                p.drawPolyline(QPolygonF(r_pts[i0:i1 + 1]))
 
     def _draw_vehicle_box(
         self, p: QPainter,

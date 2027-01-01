@@ -1250,6 +1250,14 @@ corridor, or with the parallel margin scale the wider of `hw_sum + margin` and
 all 49,010 ticks, and the AEB loop ran 16 % faster on TMP clips (2026-11-23). A new path
 type whose positions can leave that reach must not go through this test.
 
+#### Sampled poses
+
+AEB checks one ego path against every vehicle path, several times a tick. `ArcPath.sampled_poses` keeps the
+body pose at each sample per horizon and sample count, so a pose is computed once per path, and `build()`
+drops them. Set a path's inputs before `build()`, never after: a changed field would meet old poses. A pair
+whose centres are too far apart at a sample for the bodies to touch skips the segment distance. Same floats
+on 1.95 million random pairs, 11.6 to 6.3 us each (2027-01-01, `tests/test_arc_pose_cache.py`).
+
 ---
 
 ## 9. Forward Vector & Position Prediction
@@ -1332,7 +1340,8 @@ consumer may apply.
 
 ## 12. RadarThread Interface
 
-Registry name: `radar_thread`. Runs at 30 Hz.
+Registry name: `radar_thread`. Runs at 30 Hz. With no feature that reads the traffic switched on it
+rests: nothing is decoded and no vehicles are published (`core/feature_needs.py`).
 
 **Vehicle cap**: each frame (traffic + parked combined) is culled to the
 `_MAX_TRACKED_VEHICLES` (24) vehicles nearest ego in

@@ -16,6 +16,7 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import cached_property
 
 _RESAMPLE_M = 2.5
 # Vertex stride of the coarse pass in ``fast_offset``.
@@ -59,6 +60,15 @@ class RoadCurve:
     pts: tuple[tuple[float, float], ...]
     kappa: tuple[float, ...]
 
+    @cached_property
+    def segments(self) -> list[tuple[float, float, float, float, float, float]]:
+        """``(x, z, step x, step z, squared length, s)`` of every segment: one curve answers many points."""
+        out = []
+        for (ax, az), (bx, bz), s in zip(self.pts, self.pts[1:], self.s):
+            sx, sz = bx - ax, bz - az
+            out.append((ax, az, sx, sz, sx * sx + sz * sz, s))
+        return out
+
     def kappa_at(self, s: float) -> float:
         if not self.s:
             return 0.0
@@ -80,21 +90,19 @@ def road_curve(pts: Sequence[tuple[float, float]]) -> RoadCurve | None:
     res = _resample(pts, _RESAMPLE_M)
     if len(res) < 3:
         return None
-    heads = []
-    for i in range(len(res) - 1):
-        heads.append(math.atan2(res[i + 1][1] - res[i][1], res[i + 1][0] - res[i][0]))
-    heads.append(heads[-1])
+    heads = [math.atan2(bz - az, bx - ax) for (ax, az), (bx, bz) in zip(res, res[1:])]
     half = max(1, int(round(_SMOOTH_M / _RESAMPLE_M)))
+    last = len(heads) - 1
+    pi, turn = math.pi, 2.0 * math.pi
     kappa = []
     for i in range(len(res)):
-        a = max(0, i - half)
-        b = min(len(heads) - 2, i + half)
+        a = i - half if i > half else 0
+        b = i + half if i + half < last else last
         if b <= a:
             kappa.append(0.0)
             continue
-        dh = _wrap(heads[b] - heads[a])
         # World Z points south, so a left turn lowers atan2(dz, dx).
-        kappa.append(-dh / ((b - a) * _RESAMPLE_M))
+        kappa.append(-((heads[b] - heads[a] + pi) % turn - pi) / ((b - a) * _RESAMPLE_M))
     s = tuple(i * _RESAMPLE_M for i in range(len(res)))
     return RoadCurve(s, tuple(res), tuple(kappa))
 
@@ -346,28 +354,34 @@ def fast_offset(curve: RoadCurve, x: float, z: float) -> tuple[float, float]:
     n = len(pts) - 1
     if n <= 3 * _FOOT_STRIDE:
         return lateral_offset(curve, x, z)
-    first = second = (math.inf, 0)
+    d1 = d2 = math.inf
+    j1 = j2 = 0
     for j in range(0, n + 1, _FOOT_STRIDE):
-        d = (x - pts[j][0]) ** 2 + (z - pts[j][1]) ** 2
-        if d < first[0]:
-            first, second = (d, j), first
-        elif d < second[0]:
-            second = (d, j)
-    spans = sorted({first[1], second[1]})
+        px, pz = pts[j]
+        ex, ez = x - px, z - pz
+        d = ex * ex + ez * ez
+        if d < d1:
+            d1, j1, d2, j2 = d, j, d1, j1
+        elif d < d2:
+            d2, j2 = d, j
+    spans = (j1, j2) if j1 < j2 else (j2, j1) if j2 < j1 else (j1,)
+    segments = curve.segments
     best_s, best_d = 0.0, math.inf
     done = -1
     for j in spans:
-        for i in range(max(j - _FOOT_STRIDE, done + 1, 0), min(j + _FOOT_STRIDE, n)):
-            ax, az = pts[i]
-            sx, sz = pts[i + 1][0] - ax, pts[i + 1][1] - az
-            length2 = sx * sx + sz * sz
+        start, stop = max(j - _FOOT_STRIDE, done + 1, 0), min(j + _FOOT_STRIDE, n)
+        for ax, az, sx, sz, length2, s in segments[start:stop]:
             if length2 < 1e-12:
                 continue
-            t = max(0.0, min(1.0, ((x - ax) * sx + (z - az) * sz) / length2))
-            d = (x - ax - t * sx) ** 2 + (z - az - t * sz) ** 2
+            ex, ez = x - ax, z - az
+            t = (ex * sx + ez * sz) / length2
+            t = 0.0 if t <= 0.0 else 1.0 if t > 1.0 else t
+            ex -= t * sx
+            ez -= t * sz
+            d = ex * ex + ez * ez
             if d < best_d:
-                best_d, best_s = d, curve.s[i] + t * _RESAMPLE_M
-            done = i
+                best_d, best_s = d, s + t * _RESAMPLE_M
+        done = stop - 1
     p = _curve_point(curve, best_s)
     h = _curve_heading(curve, best_s)
     if p is None or h is None:
@@ -382,19 +396,27 @@ def foot_kappa(curve: RoadCurve, x: float, z: float) -> float:
 
 def foot_offset(curve: RoadCurve, x: float, z: float) -> float:
     """Arc length along ``curve`` of the point nearest ``(x, z)``."""
-    best_s, best_d = 0.0, math.inf
+    best_i, best_t, best_d = 0, 0.0, math.inf
     pts = curve.pts
-    for i in range(len(pts) - 1):
-        ax, az = pts[i]
-        sx, sz = pts[i + 1][0] - ax, pts[i + 1][1] - az
+    if not pts:
+        return 0.0
+    ax, az = pts[0]
+    for i in range(1, len(pts)):
+        bx, bz = pts[i]
+        sx, sz = bx - ax, bz - az
+        ex, ez = x - ax, z - az
+        ax, az = bx, bz
         length2 = sx * sx + sz * sz
         if length2 < 1e-12:
             continue
-        t = max(0.0, min(1.0, ((x - ax) * sx + (z - az) * sz) / length2))
-        d = (x - ax - t * sx) ** 2 + (z - az - t * sz) ** 2
+        t = (ex * sx + ez * sz) / length2
+        t = 0.0 if t <= 0.0 else 1.0 if t > 1.0 else t
+        ex -= t * sx
+        ez -= t * sz
+        d = ex * ex + ez * ez
         if d < best_d:
-            best_d, best_s = d, curve.s[i] + t * _RESAMPLE_M
-    return best_s
+            best_d, best_i, best_t = d, i - 1, t
+    return curve.s[best_i] + best_t * _RESAMPLE_M
 
 
 def _point_along(pts, dist: float):

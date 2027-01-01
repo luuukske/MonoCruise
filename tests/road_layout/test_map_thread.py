@@ -4,10 +4,19 @@ from __future__ import annotations
 
 import time
 
+import pytest
+
 import core.map_thread.thread as mt
 from core.road_layout.ego_lane import LineIndex
 from core.road_layout.game_map import LaneWindow, WindowBuild, pack_lane
 from core.road_layout.lanes import LaneLine
+from core.settings import Settings
+
+
+@pytest.fixture(autouse=True)
+def _aeb_on(monkeypatch):
+    """With every feature off the map worker rests (tests/test_feature_needs.py)."""
+    monkeypatch.setattr(Settings.instance(), "AEB_enabled", True)
 
 
 class _StubMap:

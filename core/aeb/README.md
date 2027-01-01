@@ -1409,8 +1409,8 @@ The same smoothed ego path is ACC's lookahead: AEB's thread publishes it as `ego
    lane or its offset rate): there the network and its smoothing trailed a swerve into ego's lane
    and braked 0.23 s later (`test_a_truck_that_leaves_its_lane_for_egos_is_braked_for_as_it_leaves`).
 3. **Cost.** The network runs at most every 0.05 s, for ego and the picked movers in one batch.
-   Between runs the paths ride along with the vehicles. Live AEB starts a scene worker during
-   setup and closes it at teardown. Only the network runs in that process. The histories,
+   Between runs the paths ride along with the vehicles. Live AEB connects to the
+   shared model process once AEB or ACC needs the prediction and lets go at teardown. Only the network runs there. The histories,
    smoothing, path publication, collision tests and brake decisions stay on AEB's thread.
    With target prediction off, ego still sees all the traffic but the thread skips maintaining
    each target's private motion history. See core/road_layout/README.md, Scene worker.
@@ -2294,6 +2294,15 @@ aeb.time_to_brake                  # float: seconds (1e9 = no threat)
 aeb.em_stop_requested              # bool: mirror of AEB_brake
 aeb.snapshot                       # AEBSnapshot: full debug state
 ```
+
+### With AEB off
+
+With `AEB_enabled` and `debug` both off the collision checks rest. The loop still builds ego's path and,
+while ACC needs it, the scene lookahead's prediction, because ACC reads both. The tick that sees AEB go off
+clears every target, latch and confirm window, lets go of the brake at once and publishes an idle snapshot
+(`_stand_down`); before 2027-01-01 a brake already on ran out its release hold first. Switching it on starts
+as after a restart. With `debug` on everything runs, for the debug window and the clips. Enforced by
+`test_switching_aeb_off_mid_brake_lets_go_at_once`.
 
 ### Continuous-decel logic
 

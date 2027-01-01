@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 from . import tmp_sdk
@@ -720,9 +720,12 @@ class ArcPath:
     _has_body: bool = False
     _cap_fwd: float = 0.0
     _cap_back: float = 0.0
+    # Body poses by (horizon, samples): one path is checked against many (README §8, "Sampled poses").
+    _poses: Optional[dict] = field(default=None, init=False, repr=False, compare=False)
 
     def build(self) -> "ArcPath":
         """Fill ArcPath derived fields; call after assigning inputs."""
+        self._poses = None
         self._has_body = self.fwd_len > 1e-9 or self.back_len > 1e-9
         # ArcPath capsule collision fields. See core/radar/README.md §8.
         self._cap_fwd = max(self.fwd_len - self.half_width, 0.0)
@@ -829,6 +832,28 @@ class ArcPath:
         dist = max(0.0, min(dist, self.arc_length))
         frac = dist / self.arc_length if self.arc_length > 0 else 0.0
         return self.yaw_rad + frac * self.max_sweep
+
+    def body_pose(self, t: float) -> tuple[float, ...]:
+        """(x, z), forward (x, z) and the capsule axis' front and rear ends at time t."""
+        d = self._dist_at_time(t)
+        x, z = self.position_at_dist(d)
+        h = self.heading_at_dist(d)
+        fx = -math.sin(h)
+        fz = -math.cos(h)
+        return (
+            x, z, fx, fz,
+            x + self._cap_fwd * fx, z + self._cap_fwd * fz,
+            x - self._cap_back * fx, z - self._cap_back * fz,
+        )
+
+    def sampled_poses(self, horizon: float, n: int) -> list:
+        """The n + 1 poses over the horizon, each None until somebody needs it."""
+        if self._poses is None:
+            self._poses = {}
+        poses = self._poses.get((horizon, n))
+        if poses is None:
+            poses = self._poses[(horizon, n)] = [None] * (n + 1)
+        return poses
 
     def sample_points(self, n: int = 16) -> list[tuple[float, float]]:
         """n evenly spaced (x, z) points along the centerline."""
@@ -1063,6 +1088,8 @@ def _ray_ray_collision(
 
 
 _REACH_SLACK_M = 1.0
+# Rounding room of the centre distance test.
+_POSE_SLACK_M = 0.01
 
 
 def _out_of_reach(a: ArcPath, b: ArcPath, limit: float) -> bool:
@@ -1099,81 +1126,66 @@ def _sampled_collision(
     if _out_of_reach(a, b, limit):
         return None
 
-    def _probe(t: float) -> tuple[float, float, float, float, float]:
+    # Centres further apart than this cannot put the bodies within the limit.
+    far = limit + max(a._cap_fwd, a._cap_back) + max(b._cap_fwd, b._cap_back) + _POSE_SLACK_M
+    far_sq = far * far
+
+    def _overlap(pa: tuple, pb: tuple) -> Optional[tuple[float, float]]:
+        """The closest pair's midpoint when the two poses overlap, else None."""
+        ax, az, afx, afz, a0x, a0z, a1x, a1z = pa
+        bx, bz, bfx, bfz, b0x, b0z, b1x, b1z = pb
+        dx = ax - bx
+        dz = az - bz
+        centre_sq = dx * dx + dz * dz
+        if centre_sq > far_sq:
+            return None
+        thr_sq = corridor_sq
         if has_body:
-            da = a._dist_at_time(t)
-            ax, az = a.position_at_dist(da)
-            ha = a.heading_at_dist(da)
-            afx = -math.sin(ha)
-            afz = -math.cos(ha)
-            a0x = ax + a._cap_fwd * afx
-            a0z = az + a._cap_fwd * afz
-            a1x = ax - a._cap_back * afx
-            a1z = az - a._cap_back * afz
-            db = b._dist_at_time(t)
-            bx, bz = b.position_at_dist(db)
-            hb = b.heading_at_dist(db)
-            bfx = -math.sin(hb)
-            bfz = -math.cos(hb)
-            b0x = bx + b._cap_fwd * bfx
-            b0z = bz + b._cap_fwd * bfz
-            b1x = bx - b._cap_back * bfx
-            b1z = bz - b._cap_back * bfz
-            dsq, mx, mz = _seg_seg_dist_sq_mid(a0x, a0z, a1x, a1z,
-                                               b0x, b0z, b1x, b1z)
-            lat = abs((bz - az) * afx - (bx - ax) * afz) if need_lat else 0.0
+            dsq, mx, mz = _seg_seg_dist_sq_mid(a0x, a0z, a1x, a1z, b0x, b0z, b1x, b1z)
             if scale_margin:
-                cosd = afx * bfx + afz * bfz
-                if cosd < 0.0:
-                    cosd = -cosd
+                cosd = abs(afx * bfx + afz * bfz)
                 sind_sq = 1.0 - cosd * cosd
                 sind = math.sqrt(sind_sq) if sind_sq > 0.0 else 0.0
                 thr = hw_sum + margin * (pms + (1.0 - pms) * sind)
-                return dsq, mx, mz, lat, thr * thr
-            return dsq, mx, mz, lat, corridor_sq
-        ax, az = a.position_at_time(t)
-        bx, bz = b.position_at_time(t)
-        dsq = (ax - bx) ** 2 + (az - bz) ** 2
-        if need_lat:
-            h_a = a.heading_at_dist(a._dist_at_time(t))
-            fwd_x_a = -math.sin(h_a)
-            fwd_z_a = -math.cos(h_a)
-            lat = abs((bz - az) * fwd_x_a - (bx - ax) * fwd_z_a)
+                thr_sq = thr * thr
         else:
-            lat = 0.0
-        return dsq, (ax + bx) * 0.5, (az + bz) * 0.5, lat, corridor_sq
-
-    best_t: Optional[float] = None
-    best_mx = 0.0
-    best_mz = 0.0
+            dsq, mx, mz = centre_sq, (ax + bx) * 0.5, (az + bz) * 0.5
+        if dsq >= thr_sq:
+            return None
+        if need_lat and abs((bz - az) * afx - (bx - ax) * afz) >= min_lateral_gap:
+            return None
+        return mx, mz
 
     inv_n = 1.0 / n
+    poses_a = a.sampled_poses(horizon, n)
+    poses_b = b.sampled_poses(horizon, n)
     for i in range(n + 1):
         t = horizon * i * inv_n
-        dsq, mx, mz, lat, thr_sq = _probe(t)
-        if dsq < thr_sq:
-            if need_lat and lat >= min_lateral_gap:
-                continue
-            lo = max(t - horizon * inv_n, 0.0)
-            hi = t
-            best_t = t
-            best_mx = mx
-            best_mz = mz
-            for _ in range(6):
-                mid = (lo + hi) * 0.5
-                dsq2, mx2, mz2, lat2, thr2_sq = _probe(mid)
-                if dsq2 < thr2_sq and not (need_lat and lat2 >= min_lateral_gap):
-                    hi = mid
-                    best_t = mid
-                    best_mx = mx2
-                    best_mz = mz2
-                else:
-                    lo = mid
-            break
-
-    if best_t is None:
-        return None
-    return best_t, best_mx, best_mz
+        pa = poses_a[i]
+        if pa is None:
+            pa = poses_a[i] = a.body_pose(t)
+        pb = poses_b[i]
+        if pb is None:
+            pb = poses_b[i] = b.body_pose(t)
+        dx = pa[0] - pb[0]
+        dz = pa[1] - pb[1]
+        if dx * dx + dz * dz > far_sq:
+            continue
+        hit = _overlap(pa, pb)
+        if hit is None:
+            continue
+        lo = max(t - horizon * inv_n, 0.0)
+        hi = t
+        for _ in range(6):
+            mid = (lo + hi) * 0.5
+            earlier = _overlap(a.body_pose(mid), b.body_pose(mid))
+            if earlier is None:
+                lo = mid
+            else:
+                hi = mid
+                hit = earlier
+        return hi, hit[0], hit[1]
+    return None
 
 
 class Vehicle:

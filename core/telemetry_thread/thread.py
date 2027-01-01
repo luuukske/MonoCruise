@@ -19,16 +19,19 @@ import threading
 from core.thread_management.base_thread import BaseThread, ThreadData
 from core.thread_management.registry import registry
 
+from core.feature_needs import pace
 from core.settings import Settings
 from core.sending_thread.accel_to_pedals import compute_estimated_mass_kg
 from core.radar.ego_geometry import EgoGeometry, TrailerBody, geometry_from_sdk, trailer_bodies_from_sdk
+from core.telemetry_thread.block import SHM_NAME, BlockReader
 
 
 logger = logging.getLogger(__name__)
 
-_MASS_LOG_INTERVAL_S = 1.0
-# Same mapping the background checker opens (checker/ets2_checker.py).
-_TELEMETRY_SHM_NAME = "Local\\SCSTelemetry"
+# The truck's LATERAL accel, named here alone (AGENTS.md, Longitudinal telemetry).
+_LATERAL_FIELD = {"lv_accelerationX": (1868, "f")}
+# Without a game for this long, look for one at the resting pace.
+_IDLE_AFTER_S = 3.0
 # Wheel slip is meaningless at walking pace, where rim speed and truck speed both vanish.
 _SLIP_MIN_SPEED_MS = 2.0
 
@@ -38,7 +41,7 @@ def sdk_shm_active() -> bool | None:
     try:
         from multiprocessing.shared_memory import SharedMemory
 
-        shm = SharedMemory(name=_TELEMETRY_SHM_NAME, create=False)
+        shm = SharedMemory(name=SHM_NAME, create=False)
     except FileNotFoundError:
         return False
     except (ValueError, OSError):
@@ -331,26 +334,25 @@ class TelemetryThread(BaseThread):
         self._first = True
         self._manual_start = False
         self._telemetry = None
-        self._last_mass_log_mono: float = 0.0
+        self._block = BlockReader(_LATERAL_FIELD)
+        self._library_open = False
+        self._lost_at: float | None = None
 
     def setup(self) -> None:
         time.sleep(0.2)
         logger.info("SDK check thread starting...")
         try:
-            import truck_telemetry
-            self._telemetry = truck_telemetry
-            self._telemetry.init()
-            self.sdk_initialized = True
-            raw = self._telemetry.get_data()
+            raw = self._read()
             if not raw.get("sdkActive", False):
                 raise Exception("SDK_NOT_ACTIVE")
+            self.sdk_initialized = True
             with self.data._lock:
                 self.data.is_connected = True
             _apply_telemetry(self.data, raw)
             self._manual_start = False
             logger.info("starting in auto start mode")
         except Exception:
-            self.sdk_initialized = False
+            self.sdk_initialized = self._library_open = False
             with self.data._lock:
                 self.data.is_connected = False
             self._manual_start = True
@@ -358,39 +360,43 @@ class TelemetryThread(BaseThread):
             logger.info("starting in manual start mode")
         logger.debug("setup complete")
 
+    def _read(self) -> dict:
+        """The fields MonoCruise uses, or the library's full dict on another plugin. Raises without a game."""
+        raw = self._block.read()
+        if raw is not None:
+            return raw
+        if self._telemetry is None:
+            import truck_telemetry
+            self._telemetry = truck_telemetry
+        if not self._library_open:
+            self._telemetry.init()
+            self._library_open = True
+        return self._telemetry.get_data()
+
     def loop(self) -> None:
         if not self.running:
             return
         try:
-            if self._telemetry is None:
-                import truck_telemetry
-                self._telemetry = truck_telemetry
-            if not self.sdk_initialized:
-                self._telemetry.init()
-                self.sdk_initialized = True
-            raw = self._telemetry.get_data()
+            raw = self._read()
             if not raw.get("sdkActive", False):
                 raise Exception("SDK_NOT_ACTIVE")
             if not self.data.is_connected:
                 # Imported lazily: keeps this module importable without Qt.
                 from ui.popup.popup_window import PopupWindow
                 PopupWindow.emit("SDK connected", "MonoCruise is now connected to the game", "c", 3000)
+            self.sdk_initialized = True
             with self.data._lock:
                 self.data.is_connected = True
             _apply_telemetry(self.data, raw)
-            Settings.save_async(values={"last_game": self.data.game})
-            now_mono = time.monotonic()
-            if now_mono - self._last_mass_log_mono >= _MASS_LOG_INTERVAL_S:
-                self._last_mass_log_mono = now_mono
-                with self.data._lock:
-                    total = self.data.estimated_total_mass_kg
-                    unit = self.data.unitMass
-                    cargo = self.data.cargoMass
-                    fuel_l = self.data.fuel
-                    trailer_count = self.data.trailer_count
-                # Disabled: trailer JSON debug logging.
+            if Settings.last_game != self.data.game:
+                Settings.save_async(values={"last_game": self.data.game})
+            self._lost_at = None
+            pace(self, resting=False)
         except Exception:
-            self.sdk_initialized = False
+            self.sdk_initialized = self._library_open = False
+            now = time.monotonic()
+            self._lost_at = now if self._lost_at is None else self._lost_at
+            pace(self, resting=now - self._lost_at >= _IDLE_AFTER_S)
             with self.data._lock:
                 self.data.is_connected = False
             if self._first:
@@ -423,5 +429,6 @@ class TelemetryThread(BaseThread):
             self.data.request_quit = False
 
     def teardown(self) -> None:
+        self._block.close()
         logger.debug("teardown complete")
 

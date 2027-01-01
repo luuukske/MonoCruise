@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 
 from core.aeb.calibration import DEFAULT as CAL
+from core.feature_needs import acc_on, pace
 from core.map_thread.thread import map_snapshot
 from core.radar.ego_geometry import EgoGeometry, calibration_geometry
 from core.road_layout.scene_lookahead import drive_side
@@ -96,7 +97,8 @@ class SceneThread(BaseThread):
         self._drive_t = -math.inf
 
     def setup(self) -> None:
-        self._worker.start()
+        if self._needed():
+            self._worker.start()
         logger.debug("scene thread setup")
 
     def teardown(self) -> None:
@@ -107,12 +109,18 @@ class SceneThread(BaseThread):
             self.data.snapshot = None
         logger.debug("scene thread teardown")
 
+    def _needed(self) -> bool:
+        return self._log is not None or acc_on()
+
     def loop(self) -> None:
         if not self.running:
             return
         self._collect(0.0)
-        if self._log is None and not (Settings.acc_enabled and Settings.cc_mode == "Cruise control"):
+        needed = self._needed()
+        pace(self, resting=not needed)
+        if not needed:
             return
+        self._worker.start()
         frame = self._read_radar()
         if frame is None:
             return

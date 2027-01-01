@@ -82,6 +82,7 @@ if __name__ != "__mp_main__":
     from core.thread_management.registry import registry
     from core.thread_management.watchdog import Watchdog
     from core.thread_management.monitor  import Monitor
+    from core.thread_management.gc_pauses import GcPauses, quiet_moment
     from core.thread_management.gil_switch import apply_gil_switch
     from core.thread_management.gui_stall_probe import GuiStallProbe
     from core.thread_management.popup_log_handler import PopupLogHandler
@@ -563,9 +564,20 @@ def main() -> None:
         except Exception:
             return True
 
+    gc_pauses = GcPauses()
+    gc_pauses.start()
+
+    def _poll_gc() -> None:
+        try:
+            telemetry = registry.get_thread("telemetry_thread")
+        except KeyError:
+            telemetry = None
+        gc_pauses.poll(quiet_moment(telemetry))
+
     # Poll thread liveness via QTimer (keeps Qt event loop free)
     def _check_threads() -> None:
         nonlocal _quit_requested_at
+        _poll_gc()
         if _shutdown_requested(shutdown_event):
             log.info("shutdown requested by updater: closing")
             window.close()

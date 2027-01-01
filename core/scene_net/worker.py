@@ -1,12 +1,12 @@
-"""The scene network in its own process, so its math never holds this process's Python lock."""
+"""The scene network in the shared model process, so its math never holds this process's Python lock."""
 
 from __future__ import annotations
 
 import logging
-import multiprocessing
 
 import numpy as np
 
+from core.model_process import MODELS
 from core.road_layout.scene_lookahead import ND
 from core.scene_net.inputs import NVD, SceneTokens
 from core.scene_net.model import SceneNet, SceneOutput
@@ -14,6 +14,7 @@ from core.scene_net.model import SceneNet, SceneOutput
 logger = logging.getLogger(__name__)
 
 _MAX_BYTES = 1 << 16
+_RANK = 1
 _BLOCKS = ("ego", "alt", "hist", "trail", "ref", "veh", "own", "own_ref")
 _PER_VEHICLE = ("veh", "own", "own_ref")
 
@@ -56,17 +57,14 @@ def _read_reply(data: bytes, n: int, k: int) -> SceneOutput:
     return SceneOutput(paths.reshape(k, ND, 2), prob, logit, lateral, veh.reshape(n, NVD, 2))
 
 
-def _serve(pipe) -> None:
-    with pipe:
-        try:
-            net = SceneNet()
-            pipe.send_bytes(bytes([net.K]))
-            while True:
-                pipe.send_bytes(_reply(net(unpack(pipe.recv_bytes(_MAX_BYTES)))))
-        except (EOFError, BrokenPipeError, KeyboardInterrupt):
-            return
-        except Exception:
-            logger.exception("scene network process failed")
+def _load():
+    """Runs in the model process: the network, and the function that answers one scene."""
+    net = SceneNet()
+
+    def run(data: bytes) -> bytes:
+        return _reply(net(unpack(data)))
+
+    return bytes([net.K]), run
 
 
 class SceneNetWorker:
@@ -75,6 +73,7 @@ class SceneNetWorker:
     def __init__(self) -> None:
         self._process = None
         self._pipe = None
+        self._started = False
         self._k = 0
         self._sent: SceneTokens | None = None
 
@@ -87,15 +86,12 @@ class SceneNetWorker:
         return self._sent is not None
 
     def start(self) -> None:
-        ctx = multiprocessing.get_context("spawn")
-        try:
-            parent, child = ctx.Pipe()
-            with child:
-                proc = ctx.Process(target=_serve, args=(child,), name="scene_net", daemon=True)
-                proc.start()
-            self._pipe, self._process = parent, proc
-        except Exception:
-            logger.warning("scene network process could not start", exc_info=True)
+        """Connect once; later calls do nothing, also after the process was lost."""
+        if self._started:
+            return
+        self._started = True
+        self._pipe = MODELS.connect(_load, _RANK)
+        self._process = MODELS.process
 
     def ask(self, tokens: SceneTokens) -> bool:
         """Send a scene; False while starting, busy or gone."""
@@ -130,20 +126,10 @@ class SceneNetWorker:
 
     def _lost(self) -> None:
         logger.warning("scene network process unavailable", exc_info=True)
-        self._pipe.close()
-        self._pipe = None
-        self._sent = None
+        self.close()
 
     def close(self) -> None:
-        if self._pipe is not None:
-            self._pipe.close()
-            self._pipe = None
+        pipe, self._pipe = self._pipe, None
         self._sent = None
-        proc, self._process = self._process, None
-        if proc is not None:
-            proc.join(0.2)
-            if proc.is_alive():
-                proc.terminate()
-                proc.join(0.2)
-            if not proc.is_alive():
-                proc.close()
+        if pipe is not None:
+            MODELS.release(pipe)

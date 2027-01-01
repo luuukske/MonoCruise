@@ -164,3 +164,34 @@ def test_culled_distance_equals_the_plain_distance():
         floor = rng.uniform(0, 60)
         got = er._distance_past(shape, x, z, floor)
         assert got == er._distance_to(pts, x, z) or got <= floor
+
+
+def test_remembered_joins_are_the_ones_a_fresh_search_finds():
+    from core.road_layout.ego_lane import _tip_dir
+
+    window = _junctions()
+    near, fresh = window.index, LineIndex(window.lanes)
+    found = 0
+    for index, lane in enumerate(window.lanes):
+        for tip in (0, len(lane.pts) - 1):
+            pt, direction = lane.pts[tip], _tip_dir(lane.pts, tip)
+            for _ in range(2):
+                got = near.joins(index, tip, pt, direction)
+                assert got == join_candidates(fresh, pt, direction, set())
+            found += len(got)
+    assert found > 20
+
+
+def test_the_box_never_drops_a_lane_the_ranking_keeps():
+    from core.road_layout.ego_lane import _OFFSET_LIMIT_M, _closest
+
+    window = _junctions()
+    rng = random.Random(3)
+    dropped = 0
+    for _ in range(3000):
+        x, z = rng.uniform(-120.0, 620.0), rng.uniform(-80.0, 80.0)
+        for index, lane in enumerate(window.lanes):
+            if window.index.beyond(index, x, z):
+                dropped += 1
+                assert _closest(lane.pts, x, z)[0] > _OFFSET_LIMIT_M
+    assert dropped > 1000

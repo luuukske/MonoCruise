@@ -3,11 +3,20 @@ from __future__ import annotations
 
 import struct
 
+import pytest
+
 from core.radar import scs_pose
 from core.radar.scs_pose import ScsPose, layout_supported, library_agrees, pose_from_buffer
 from core.radar.thread import RadarThread
+from core.settings import Settings
 
 _BLOCK = 21600
+
+
+@pytest.fixture(autouse=True)
+def _aeb_on(monkeypatch):
+    """With every feature off the radar rests (tests/test_feature_needs.py)."""
+    monkeypatch.setattr(Settings.instance(), "AEB_enabled", True)
 
 
 def _block(revision: int = 12, active: bool = True, **fields) -> bytearray:

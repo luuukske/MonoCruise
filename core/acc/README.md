@@ -1840,6 +1840,12 @@ before doing any further work:
 - Steps the close-follow timer (§11) on every advanced frame and publishes
   `close_follow_warn`.
 
+### With ACC off
+
+With ACC off, or the buttons on the speed limiter, and `debug` off, the tracker rests: no leads, no tracks,
+and a fresh tracker when it is switched on. The debug fields (`debug_components`, `debug_map_path`) are
+filled only while `debug` is on.
+
 ### Registry names
 
     radar_thread    : produces RadarData.

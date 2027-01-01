@@ -967,7 +967,7 @@ driver with no MonoCruise pedals until quit. So nothing on this loop waits for t
 - Settings writes from this thread (`pedal_capacity`, `aeb_brake_scales`, `aeb_full_pedal`)
   use `Settings.save_async`: the values apply at once, `config.json` is written on the
   settings writer thread. `Settings.save` itself now writes outside the state lock, since
-  every `Settings.x` read in every thread takes that lock (the GUI's 2.5 s fsync held it).
+  every `Settings.x` read took that lock then (the GUI's 2.5 s fsync held it).
 - `BrakeIntensityCache(background=True)` reads the profile on a helper thread and returns
   the last value; a replacement thread starts from the last value read, not from 1.0.
 - Logging goes through `core/thread_management/log_queue.py` (README there).

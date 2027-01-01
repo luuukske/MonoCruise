@@ -9,6 +9,7 @@ import threading
 from dataclasses import dataclass, field
 
 from core.radar.ego_geometry import EgoGeometry
+from core.feature_needs import acc_on, pace
 from core.settings import Settings
 from core.thread_management.base_thread import BaseThread, ThreadData
 from core.thread_management.registry import registry
@@ -79,6 +80,8 @@ class ACCThread(BaseThread):
         self._close_follow = CloseFollow()
         self._last_snapshot_t: float = 0.0
         self._scene_leads = False
+        # ACC is switched off: no lead is tracked (README, With ACC off).
+        self._resting = False
 
     def setup(self) -> None:
         logger.debug("acc setup complete")
@@ -186,7 +189,14 @@ class ACCThread(BaseThread):
         if not self.running:
             return
 
-        enabled = bool(Settings.acc_enabled) and Settings.cc_mode == "Cruise control"
+        enabled = acc_on()
+        resting = not enabled and not Settings.debug
+        pace(self, resting=resting)
+        if resting:
+            if not self._resting:
+                self._rest()
+            return
+        self._resting = False
 
         snap = self._read_radar()
         if snap is None:
@@ -252,6 +262,16 @@ class ACCThread(BaseThread):
             enabled, leads, self._tracker.last_indicated_lead, t_radar,
         )
 
+    def _rest(self) -> None:
+        """Drop every track and lead; switching ACC on starts the tracker as after a restart."""
+        self._resting = True
+        self._tracker = ACCTracker()
+        self._close_follow.reset()
+        self._last_snapshot_t = 0.0
+        self._scene_leads = False
+        self._publish(False, [], None, 0.0)
+        logger.debug("acc tracker at rest")
+
     def _publish(
         self,
         enabled: bool,
@@ -260,8 +280,38 @@ class ACCThread(BaseThread):
         t_mono: float,
     ) -> None:
         primary = leads[0] if leads else None
+        debug = bool(Settings.debug)
+        debug_components = self._debug_components(leads) if debug else {}
+        with self.data._lock:
+            self.data.enabled = enabled
+            self.data.leads = leads
+            self.data.indicated_lead = indicated_lead
+            self.data.blinker_b_eff = self._tracker.last_b_eff
+            self.data.ego_lat_vel_ms = self._tracker.last_ego_lat_vel_ms
+            self.data.blinker_lane_offset_m = self._tracker.last_lane_offset_m
+            self.data.blinker_committed = self._tracker.last_blinker_committed
+            self.data.close_follow_warn = self._close_follow.warn and primary is not None
+            self.data.has_lead = primary is not None
+            self.data.lead_id = primary.vehicle.id if primary is not None else -1
+            self.data.lead_dist_m = primary.dist_m if primary is not None else 0.0
+            self.data.lead_rel_speed_ms = primary.rel_speed_ms if primary is not None else 0.0
+            self.data.lead_score = primary.score if primary is not None else 0.0
+            self.data.t_mono = t_mono
+            self.data.debug_components = debug_components
+            self.data.scene_leads = self._scene_leads
+            self.data.debug_blinker = self._tracker.last_b_eff
+            self.data.debug_ego_kappa = self._tracker.last_ego_kappa_used
+            self.data.debug_corridor_half = self._tracker.last_corridor_half
+            self.data.debug_road_model = self._tracker.last_road_model
+            map_ctx = self._tracker.last_map_ctx if debug else None
+            self.data.debug_map_path = (
+                (map_ctx.world_path(), map_ctx.path.trust) if map_ctx is not None else None
+            )
+
+    def _debug_components(self, leads: list[LeadInfo]) -> dict[int, dict]:
+        """Every track's inner state for the debug window and the shadow log."""
         lead_ids = {lead.vehicle.id for lead in leads}
-        debug_components = {
+        return {
             vid: {
                 "score": st.score,
                 "effective_score": effective_score(st),
@@ -306,29 +356,3 @@ class ACCThread(BaseThread):
             }
             for vid, st in self._tracker.tracks.items()
         }
-        with self.data._lock:
-            self.data.enabled = enabled
-            self.data.leads = leads
-            self.data.indicated_lead = indicated_lead
-            self.data.blinker_b_eff = self._tracker.last_b_eff
-            self.data.ego_lat_vel_ms = self._tracker.last_ego_lat_vel_ms
-            self.data.blinker_lane_offset_m = self._tracker.last_lane_offset_m
-            self.data.blinker_committed = self._tracker.last_blinker_committed
-            self.data.close_follow_warn = self._close_follow.warn and primary is not None
-            self.data.has_lead = primary is not None
-            self.data.lead_id = primary.vehicle.id if primary is not None else -1
-            self.data.lead_dist_m = primary.dist_m if primary is not None else 0.0
-            self.data.lead_rel_speed_ms = primary.rel_speed_ms if primary is not None else 0.0
-            self.data.lead_score = primary.score if primary is not None else 0.0
-            self.data.t_mono = t_mono
-            self.data.debug_components = debug_components
-            self.data.scene_leads = self._scene_leads
-            self.data.debug_blinker = self._tracker.last_b_eff
-            self.data.debug_ego_kappa = self._tracker.last_ego_kappa_used
-            self.data.debug_corridor_half = self._tracker.last_corridor_half
-            self.data.debug_road_model = self._tracker.last_road_model
-            map_ctx = self._tracker.last_map_ctx
-            self.data.debug_map_path = (
-                (map_ctx.world_path(), map_ctx.path.trust) if map_ctx is not None else None
-            )
-

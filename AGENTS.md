@@ -10,7 +10,8 @@ MonoCruise is a third-party software that sits in between ETS2/ATS and your peda
 
 Long domain / tuning / coordinate docs live in module `README.md` files, not here. **Read a directory's README.md before modifying code in it** (and parent-directory READMEs, if present) — they hold architectural constraints and conventions that blind edits will miss:
 
-- `core/thread_management/README.md`: entry point, thread model, watchdog policy, adding a worker
+- `core/thread_management/README.md`: entry point, thread model, watchdog policy, adding a worker. Two processes at most, the app and one shared model process (`core/model_process.py`): never a third without Lukas (2027-01-01). A worker rests while no switched-on feature reads it (`core/feature_needs.py`): a new reader of radar or map data must add its switch there.
+- `core/telemetry_thread/README.md`: the compact SCS block reader, adding a telemetry field, fallback to the library
 - `core/radar/README.md`: coordinates, traffic buffer, Vehicle smoothing, ArcPath, ego body and path origin from the SDK wheels (§17)
 - `core/aeb/README.md`: AEB pipeline, filters, engagement; `core/aeb/TUNING.md`: calibration reference
 - `core/acc/README.md`: in-lane tracker, scoring, blinker bias

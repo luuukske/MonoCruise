@@ -10,6 +10,7 @@ live in `core/road_layout/` (read its README first).
 | State | Work |
 |---|---|
 | `off` | `Settings.map_data_enabled` is false. Nothing is opened. |
+| resting | No switched-on feature reads the map (`core/feature_needs.py`). |
 | `waiting` | No game connected, or no ego pose from the radar thread. |
 | `opening` | `GameMapOpener` opens archives for about 20 ms per pass (107 on ETS2 with DLCs, about 130 ms in total: the HashFS index is a sorted hash list, entries decode on lookup). The game is the telemetry game id (1 ETS2, 2 ATS). |
 | `loading` | Sectors for the first window parse one at a time inside the same budget. |
@@ -28,7 +29,7 @@ catalog and the densest sector, 0.3 ms per pass once ready. It also routes every
 moving vehicle within 120 m and not more than 10 m behind ego, nearest first,
 inside a 15 ms budget, and publishes them as `target_routes`: AEB bends the arcs of
 targets its road path puts in ego's lane. Target routes carry their branches but no
-divergence (core/road_layout/README.md, Route cost). Status changes log
+divergence (core/road_layout/README.md, Route cost), and only while AEB, ACC or `debug` is on. Status changes log
 once at info level; nothing here raises a popup, because the driver cannot act
 on it. Logs name sectors and counts, never world coordinates.
 

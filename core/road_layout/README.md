@@ -191,6 +191,11 @@ On the real map at two TruckersMP hot spots, 1312 routes (746 with a branch)
 matched the committed code exactly; a route went from 0.69 to 0.59 ms, and the
 points alone take 0.13 ms.
 
+Also bit for bit the same (2027-01-01, random poses on real map windows against the old code): the lines
+that start at a lane's end are searched once per window (`LineIndex.joins`; the map alone decides them),
+a lane whose box is past the offset limit is not measured (`LineIndex.beyond`), and the nearest point and
+bend offsets take the exact distance only where it can still win. The map pass went from 2.8 to 1.9 ms.
+
 `route_behind` follows ego's lane the other way from its foot, the same
 assembly with the direction flipped; the lane departure thread's side traffic
 experiment reads traffic behind the rig in it.
@@ -290,8 +295,9 @@ the interpreter lock. Other Python threads can run between them, stretching a fe
 milliseconds of arithmetic over several ticks. The app defaults OpenBLAS to one thread
 for these small batches, respecting an existing environment setting.
 
-Live AEB uses one spawned process (`scene_worker.py`) with its own interpreter. Startup
-loads the weights there and signals readiness through a private pipe. The executable
+Live AEB asks the helper process it shares with the scene network (`core/model_process.py`,
+core/thread_management/README.md, Two cores), and its requests go first. It starts only once AEB
+or ACC needs the prediction, loads the weights there and signals readiness through a private pipe. The executable
 dispatches frozen workers before the app mutex. AEB sends only float32 feature rows
 and reads offsets and probabilities for that batch. No vehicles, map objects, registry
 locks or control state cross the pipe. Replay runs the same model inline so host load
@@ -303,7 +309,7 @@ a timeout, later calls poll without waiting until they can discard the old reply
 No late reply can become a new frame's prediction. A missed run leaves the previous
 ego path on its original timestamp, usable for at most 0.3 s, and clears the target
 selection. Startup, stale predictions and worker loss leave the usual map fallback.
-The worker is owned by the AEB thread and is replaced on an AEB restart.
+The connection is owned by the AEB thread and is replaced on an AEB restart.
 
 ## Other vehicles (`target_path.py`)
 

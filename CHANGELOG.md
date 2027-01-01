@@ -19,6 +19,7 @@ renames it to the released version and starts a fresh `[Unreleased]` above it.
 
 ### Changed
 - **Calmer lane departure warning**: you can now touch the line next to an empty lane without a rumble, and changing lanes sets it off less often. Going over the line still warns, and nothing changes at the road edge or next to oncoming traffic.
+- **Lighter on your CPU**: MonoCruise needs less of your processor and stutters less in busy traffic, mostly noticeable on older PCs. Features you switched off no longer use any of it in the background.
 
 ### Fixed
 

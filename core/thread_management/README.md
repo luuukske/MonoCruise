@@ -120,6 +120,45 @@ set; about 15 ms means the timer was never raised and 1 ms buys nothing. Not yet
 in game: compare a busy drive at 1 ms against `gil_switch_ms: 5` with `tools/lag_report.py`
 (GUI gap above 95 % CPU, sending and cruise loop rates, AEB p99).
 
+## Two cores
+
+MonoCruise runs in two processes: the app, whose threads share Python's lock and so about one core, and
+one helper process for both neural networks (`core/model_process.py`). No third one without Lukas.
+
+`ModelProcess` starts with the first network that connects and ends with the last one that lets go. Each
+network has its own pipe and a rank: when two requests wait, AEB's goes first, because its tick is waiting
+for the answer. A network that fails closes only its own pipe. A pipe is never reused, so a frozen thread
+cannot read its replacement's answers.
+
+Measured 2027-01-01 with the real threads in real time, three busy TruckersMP clips, the app and its
+helpers pinned to two efficiency cores of an i9-13900, before and after the work of that day:
+
+| | Main app | Networks | AEB loop p99 | GUI gap p99 |
+|---|---|---|---|---|
+| Normal settings, before | 54.8 % of a core | 12.2 %, two processes | 36.7 ms | 27.7 ms |
+| Normal settings, after | 44.3 % | 13.8 %, one process | 28.9 ms | 26.9 ms |
+| Debug window, LDW and LKA on, before | 69.4 % | 12.6 % | 60.3 ms | 72.0 ms |
+| Debug window, LDW and LKA on, after | 59.0 % | 11.9 % | 31.5 ms | 45.3 ms |
+
+No game ran beside it, the windows were drawn off screen, and the pedal and sending threads were stand-ins.
+
+## Resting workers (`core/feature_needs.py`)
+
+A worker whose output nothing reads does not work: it looks four times a second whether it is needed.
+`feature_needs` says which switches need what: the radar for AEB, ACC, lane departure, LKA, LA or `debug`;
+the map for those and the traffic light countdown; other vehicles' routes for AEB, ACC or `debug`. Settings
+that cannot be read count as needed, so a safety feature never rests by mistake. A new reader of radar or
+map data must add its switch there. `pace` changes `loop_interval`, which the watchdog and the stall probe
+read too. A worker that wakes up starts with clean state (`tests/test_feature_needs.py`).
+
+## Memory cleanup (`gc_pauses.py`)
+
+Python's full memory cleanup walks every object the app has, with the lock held: 18 to 36 ms in which no
+thread runs. The map, the networks and the windows never go away, so walking them again finds nothing.
+What survives a full cleanup is set aside (`gc.freeze`), and the next one walks only what is new, about
+3 ms. Garbage among the set aside objects is found by a sweep of everything, after 5 minutes at the next
+quiet moment (no game, paused or standing still) and after an hour in any case.
+
 ## Popup UI
 
 `ui/popup/popup_window.py` is a process-wide singleton created by the entry point, with
@@ -146,8 +185,9 @@ path stays importable without Qt.
 
 `Settings.save` holds the state lock only to apply values and copy them; the file is
 written outside it, serialised by `_IO_LOCK` (taken before the state lock, never after).
-Every `Settings.x` read takes the state lock, so a write under it held every thread for the
-length of an fsync. Worker threads and the GUI call `Settings.save_async`: the values apply
+A `Settings.x` read takes no lock: one field is read whole. It used to take two, and every thread
+then waited behind whichever one was switched out while holding them. Code that needs several fields
+from the same moment takes `_state_lock` itself. Worker threads and the GUI call `Settings.save_async`: the values apply
 at once and the settings writer thread writes the file, coalescing requests.
 `Settings.flush_pending()` waits for it (tests, exit). With `debug` on, the config refresh
 reloads only hand edits: it skips while a write is pending and skips the mtime of our own

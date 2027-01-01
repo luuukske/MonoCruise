@@ -8,6 +8,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from core.feature_needs import map_needed, pace, traffic_needed
 from core.thread_management.base_thread import BaseThread, ThreadData
 from core.thread_management.registry import registry
 
@@ -101,6 +102,8 @@ class RadarThread(BaseThread):
         # None until the first frame; then True when using SCS simulatedTime.
         self._kin_use_sim: bool | None = None
         self._was_paused: bool = False
+        # No feature reads the traffic: nothing is decoded (README §12).
+        self._resting: bool = False
 
     def setup(self) -> None:
         self._traffic.open()
@@ -111,6 +114,12 @@ class RadarThread(BaseThread):
         self._pose.close()
         self._tmp_state.close()
         self._tmp_sdk.close()
+        self._forget_traffic()
+        logger.debug("radar teardown complete")
+
+    def _forget_traffic(self) -> None:
+        """Drop every vehicle and history, so the next frame starts as after a restart."""
+        self._traffic.clear_kinematics_state()
         self._ncz_gate.clear()
         self._ncz_exit_hold.clear()
         self._ego_position_history.clear()
@@ -127,7 +136,6 @@ class RadarThread(BaseThread):
             self.data.ncz_ids = frozenset()
             self.data.tmp_ncz_active = False
             self.data.tmp_connected = False
-        logger.debug("radar teardown complete")
 
     def _reset_kinematics_clock(self) -> None:
         """Re-anchor after wall↔sim clock domain changes."""
@@ -326,9 +334,37 @@ class RadarThread(BaseThread):
             raw, ego_x, ego_y, ego_z, ego_speed, t_now=t_kin, sdk=sdk,
         )
 
+    def _rest(self) -> None:
+        """Nothing reads the traffic. The map still follows ego's pose while the panel shows traffic lights."""
+        if not self._resting:
+            self._resting = True
+            self._forget_traffic()
+            logger.debug("radar resting: no feature reads the traffic")
+        ego_only = map_needed()
+        pace(self, resting=not ego_only)
+        if not ego_only:
+            return
+        ego_x, ego_y, ego_z, yaw_norm, speed, steer, paused, has_trailer, pitch, *_ = self._read_ego()
+        pose = self._pose.read()
+        if pose is not None:
+            ego_x, ego_y, ego_z, yaw_norm = pose.x, pose.y, pose.z, pose.yaw_norm
+            pitch, speed, paused, steer = pose.pitch_raw, pose.speed, pose.paused, pose.steer
+        state = self._tmp_state.read(time.monotonic())
+        self._publish_ego_fields(
+            ego_x, ego_y, ego_z, yaw_norm, speed, steer, has_trailer, pitch, paused,
+            tmp_connected=state.fresh and state.connected, bump_t_mono=not paused, geometry=self._read_geometry(),
+        )
+
     def loop(self) -> None:
         if not self.running:
             return
+        if not traffic_needed():
+            self._rest()
+            return
+        if self._resting:
+            self._resting = False
+            pace(self, resting=False)
+            logger.debug("radar awake")
 
         (ego_x, ego_y, ego_z, ego_yaw_norm, ego_speed, ego_steer,
          paused, ego_has_trailer, ego_pitch_deg, simulated_time_us,

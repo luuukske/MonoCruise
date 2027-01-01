@@ -14,6 +14,7 @@ from functools import cache, partial
 
 from core.thread_management.base_thread import BaseThread, ThreadData
 from core.thread_management.registry import registry
+from core.feature_needs import acc_on, pace
 from core.settings import Settings
 
 from core.radar.traffic import (
@@ -875,6 +876,32 @@ class AEBThread(BaseThread):
     def __init__(self) -> None:
         super().__init__(name="aeb_thread")
         self.data = AEBData()
+        self._radar_visualizer = None
+        self._radar_vis_last_vehicle_time: float = -1.0
+        self._sound_handler = WarningPlayer()
+        self._cal: AEBCalibration = _CAL_DEFAULT
+        # Ego path: steer-led, gain learned from the driven line, grip capped.
+        self._ego_path = EgoPathModel(params=ego_path_params(self._cal))
+        self._ego_path_cal: AEBCalibration = self._cal
+        self._ego_path_t_kin: float | None = None
+        # Map worker snapshot; replay swaps this the way it swaps the radar read.
+        self._read_map_snapshot = _live_map_snapshot
+        # Scene lookahead paths in the road path's slot and for lane changers (README learned paths).
+        self._scene_worker: SceneWorker | None = None
+        self._learned = LearnedPaths()
+        self._learned_failed = False
+        # Rate-limit for gap/collision box debug (Settings.debug only).
+        self._gap_debug_last_mono: float = 0.0
+        self._gap_debug_was_engaged: bool = False
+        # Clip replay overrides _now, readers, and _aeb_active_fn (clip_eval).
+        self._now = time.monotonic
+        self._aeb_active_fn = None
+        # Collision checks at rest: AEB is off (README, With AEB off).
+        self._standing_down: bool = False
+        self._reset_targets()
+
+    def _reset_targets(self) -> None:
+        """Forget every target, latch, confirm window and engagement, as after a restart."""
         self._prev_state: AEBState = AEBState.STANDBY
         self._state_hold_until: float = 0.0
         # Engagement length sets how long the brake hold outlives it (README release hold).
@@ -892,30 +919,16 @@ class AEBThread(BaseThread):
         self._last_snapshot: AEBSnapshot | None = None
         # Per-target OccupancyConfirm for risk aggregates (README confirm windows).
         self._risk_confirm: dict[int, OccupancyConfirm] = {}
-        self._radar_visualizer = None
-        self._radar_vis_last_vehicle_time: float = -1.0
-        self._sound_handler = WarningPlayer()
         self._hmi_sound_prev = False
         self._hmi_cue_until = float("-inf")
         self._hmi_stopped = False
-        self._cal: AEBCalibration = _CAL_DEFAULT
         self._pipeline = build_pipeline(self._cal)
         # One-Euro per target kappa; stepped once per vehicle per frame (README).
         self._curvature_blender = VehicleCurvatureBlender(self._cal)
         # TMP trailer id -> locked tractor id for the kinematic swap (core/acc/trailer_lock.py).
         self._trailer_to_tractor: dict[int, int] = {}
-        # Ego path: steer-led, gain learned from the driven line, grip capped.
-        self._ego_path = EgoPathModel(params=ego_path_params(self._cal))
-        self._ego_path_cal: AEBCalibration = self._cal
-        self._ego_path_t_kin: float | None = None
-        # Map worker snapshot; replay swaps this the way it swaps the radar read.
-        self._read_map_snapshot = _live_map_snapshot
         # Road-bent arcs for ego and targets (README road-bent trajectories).
         self._road_paths = RoadPaths()
-        # Scene lookahead paths in the road path's slot and for lane changers (README learned paths).
-        self._scene_worker: SceneWorker | None = None
-        self._learned = LearnedPaths()
-        self._learned_failed = False
         # LOS tracks for engagement-entry CBDR veto (README LOS veto).
         self._los_tracks: dict[int, deque] = {}
         # Per-target (t, d_miss) for turn-into-path closing rate (README).
@@ -995,12 +1008,6 @@ class AEBThread(BaseThread):
         self._target_follow = LaneTrackHold()
         self._lane_join = LaneJoinTracker()
         self._lane_join_last: tuple[float, dict] = (-1e9, {})
-        # Rate-limit for gap/collision box debug (Settings.debug only).
-        self._gap_debug_last_mono: float = 0.0
-        self._gap_debug_was_engaged: bool = False
-        # Clip replay overrides _now, readers, and _aeb_active_fn (clip_eval).
-        self._now = time.monotonic
-        self._aeb_active_fn = None
 
     def _read_user_braking(self) -> bool:
         """Suppress warn when user/CC already braking unless near-full AEB demand."""
@@ -1280,11 +1287,39 @@ class AEBThread(BaseThread):
         # Only live AEB spawns a worker. Offline replay runs the same model without a deadline.
         self._scene_worker = SceneWorker()
         self._learned = LearnedPaths(self._scene_worker)
-        if Settings.map_data_enabled and (self._cal.learned_path_enabled or Settings.acc_scene_lookahead):
+        if self._lookahead_needed():
             self._scene_worker.start()
         if Settings.debug:
             self._try_start_radar_visualizer()
         logger.debug("AEB setup complete")
+
+    def _lookahead_needed(self) -> bool:
+        """AEB or ACC reads the predicted ego path."""
+        return bool(Settings.map_data_enabled
+                    and (Settings.AEB_enabled or acc_on())
+                    and (self._cal.learned_path_enabled or Settings.acc_scene_lookahead))
+
+    def _stand_down(self) -> None:
+        """AEB was switched off: let go of brake, warning and every target at once."""
+        self._standing_down = True
+        self._reset_targets()
+        self._sound_handler.stop_warning(hard=True)
+        self._publish_idle(AEBSnapshot())
+        logger.debug("AEB collision checks at rest")
+
+    def _publish_idle(self, snap: AEBSnapshot) -> None:
+        with self.data._lock:
+            self.data.AEB_warn = False
+            self.data.AEB_brake = False
+            self.data.AEB_cue = False
+            self.data.time_to_brake = _INF
+            self.data.em_stop_requested = False
+            self.data.AEB_target_decel_ms2 = 0.0
+            self.data.AEB_ff_decel_ms2 = 0.0
+            self.data.AEB_required_decel_ms2 = 0.0
+            self.data.AEB_realized_decel_ms2 = 0.0
+            self.data.snapshot = snap
+        self._last_snapshot = snap
 
     def _try_start_radar_visualizer(self) -> None:
         """Start the Flask/SocketIO radar visualizer (debug-only)."""
@@ -1371,6 +1406,18 @@ class AEBThread(BaseThread):
         )
         cal = self._cal
 
+        # Live with AEB off only ACC's share runs: ego's path and its prediction (README, With AEB off).
+        ego_only = not aeb_active and self._aeb_active_fn is None and not Settings.debug
+        if ego_only and not self._standing_down:
+            self._stand_down()
+        self._standing_down = ego_only
+        resting = ego_only and not acc_on()
+        pace(self, resting=resting)
+        if resting:
+            return
+        if self._scene_worker is not None and self._lookahead_needed():
+            self._scene_worker.start_soon()
+
         snapshot = self._read_radar_snapshot()
         if snapshot is None:
             return
@@ -1417,7 +1464,7 @@ class AEBThread(BaseThread):
 
         # Bodies deep inside ego are ghosts, skipped and drawn like zone ghosts (README §4).
         # Latched or not: a latched body this deep ends its latch, as a zone ghost does.
-        overlap_ghost_ids = self._overlap_ghosts.step(
+        overlap_ghost_ids = frozenset() if ego_only else self._overlap_ghosts.step(
             ego_box(ego_x, ego_z, ego_yaw_rad, geometry), vehicles, now_mono, cal,
         )
         for vid in overlap_ghost_ids & self._latched_threat_ids:
@@ -1497,6 +1544,13 @@ class AEBThread(BaseThread):
                 )
                 if cal.learned_path_enabled and isinstance(learned, BentPath):
                     road_arc = learned
+        if ego_only:
+            self._publish_idle(AEBSnapshot(
+                ego_x=ego_x, ego_z=ego_z, ego_yaw=ego_yaw_rad, ego_speed=ego_speed,
+                ego_half_w=ego_hw, ego_half_l=ego_half_l, ego_front_m=geometry.front_m, ego_rear_m=geometry.rear_m,
+                ego_arc=ego_arc, ego_has_trailer=ego_has_trailer, tmp_traffic_session=tmp_traffic_session,
+            ))
+            return
         # Ego along every lane it could take, for target follow's verdict (README); built on
         # first use, so a frame with no body reaching that stage pays nothing.
         ego_follow_fn = (cache(partial(self._road_paths.follow_ego, ego_arc, cal))

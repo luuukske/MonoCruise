@@ -57,13 +57,14 @@ which gives the same locks at half the gain, would make it follow at about half 
 ## In the app
 
 `thread.SceneThread` (30 Hz, "scene_thread") reads radar, map, telemetry, pedals and AEB's ego curvature,
-records every radar frame, and asks the worker process about 20 times a second, one scene in flight. A late
+records every radar frame, and asks the model process it shares with the scene lookahead
+(core/thread_management/README.md, Two cores) about 20 times a second, one scene in flight. A late
 answer is folded in on the next loop. A pause resumes where it was; a gap over 1 s, a clock that runs back or a
 jump over 60 m starts over and drops the answer still on its way. Any missing sibling reads as its neutral
 value; without radar nothing runs. If the process dies the thread warns once and goes quiet.
 `SceneData.snapshot` holds the last answer, replaced whole, and is cleared by a jump. `settled` stays False for
 the first second after a start, reload or jump, because every score begins at 0. The thread always starts; with
-`debug` off it only works while ACC is on, and writes no log.
+`debug` off it only works while ACC is on, connects to the model process only then, and writes no log.
 
 Its own work is 1.2 ms of CPU a loop with a map (replayed clips), about 4 % of a core. The other vehicles' own
 paths were 70 % of the inputs' cost and nothing reads them yet, so `_OTHERS` leaves them out. They feed only

@@ -56,9 +56,8 @@ class _SingletonMeta(type):
             try:
                 dataclass_fields = super().__getattribute__("__dataclass_fields__")
                 if name in dataclass_fields:
-                    instance = cls()
-                    with instance._state_lock:
-                        return getattr(instance, name)
+                    # No lock: one field is read whole, and a lock here stalled every reader behind one.
+                    return getattr(_SingletonMeta._instances.get(cls) or cls(), name)
             except AttributeError:
                 pass
         return super().__getattribute__(name)

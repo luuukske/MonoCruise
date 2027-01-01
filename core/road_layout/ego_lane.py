@@ -26,6 +26,8 @@ _REVERSE_RAD = math.radians(150.0)
 _MERGE_ANG = math.radians(35.0)
 _AHEAD_M = 16.0
 _OFFSET_LIMIT_M = 8.0
+# Rounding room, so the box never drops a lane the exact distance keeps.
+_BOX_PAD_M = _OFFSET_LIMIT_M + 1e-6
 _MIN_STEP_M = 1.5
 _PATH_M = 12.0
 _DIR_M = 5.0
@@ -42,6 +44,9 @@ class LineIndex:
         self.lines = lines
         # Branches leaving a junction tip, memoized by ego_route for as long as this window lives.
         self.branch_cache: dict = {}
+        # (line, tip) -> every line that starts there: the map alone decides it (README, Route cost).
+        self._joins: dict[tuple[int, int], list[tuple[float, int, int]]] = {}
+        self._boxes: dict[int, tuple[float, float, float, float]] = {}
         self._grid: dict[tuple[int, int], list[int]] = {}
         for index, line in enumerate(lines):
             self._cover(index, line, _pts(line))
@@ -59,6 +64,27 @@ class LineIndex:
                     seen.add(index)
                     found.append(index)
         return found
+
+    def joins(self, index: int, tip: int, tip_pt: tuple[float, float],
+              tip_dir: tuple[float, float]) -> list[tuple[float, int, int]]:
+        """``join_candidates`` at the end ``tip`` of line ``index``, searched once."""
+        found = self._joins.get((index, tip))
+        if found is None:
+            found = self._joins[(index, tip)] = join_candidates(self, tip_pt, tip_dir, set())
+        return found
+
+    def beyond(self, index: int, x: float, z: float) -> bool:
+        """The whole line is further than the offset limit, by its box."""
+        box = self._boxes.get(index)
+        if box is None:
+            pts = _pts(self.lines[index])
+            if not pts:
+                return True
+            xs = [p[0] for p in pts]
+            zs = [p[1] for p in pts]
+            box = self._boxes[index] = (
+                min(xs) - _BOX_PAD_M, max(xs) + _BOX_PAD_M, min(zs) - _BOX_PAD_M, max(zs) + _BOX_PAD_M)
+        return x < box[0] or x > box[1] or z < box[2] or z > box[3]
 
     def _cover(self, index: int, line: object, pts: Sequence[tuple[float, float]]) -> None:
         min_x = getattr(line, "min_x", None)
@@ -242,6 +268,8 @@ def ranked_lanes(
     order = range(len(lines)) if near is None else near.around(x, z, _OFFSET_LIMIT_M)
     found: list[tuple[float, int, float]] = []
     for index in order:
+        if near is not None and near.beyond(index, x, z):
+            continue
         scored = _score_line(lines[index], index, x, z, dx, dz, curvature)
         if scored is None:
             continue
@@ -297,7 +325,7 @@ def extend_lane(
         tip_dir = _tip_dir(pts, tip)
         if tip_dir is None:
             break
-        nxt = _best_join(near, tip_pt, tip_dir, seen, prefabs)
+        nxt = _best_join(near, near.joins(spans[-1].index, tip, tip_pt, tip_dir), seen, prefabs)
         if nxt is not None and not nxt[3]:
             _cost, j_index, j_pid, _second, joined_end = nxt
             joined = _pts(lines[j_index])
@@ -365,17 +393,17 @@ def join_candidates(
 
 def _best_join(
     near: "LineIndex",
-    tip: tuple[float, float],
-    tip_dir: tuple[float, float],
+    joins: list[tuple[float, int, int]],
     seen: set[int],
     prefabs: list[int],
 ) -> tuple[float, int, int | None, bool, int] | None:
-    found = join_candidates(near, tip, tip_dir, seen)
-    if not found:
-        return None
-    cost, index, end = found[0]
-    pid = _prefab_id(near.lines[index])
-    return cost, index, pid, _stops(pid, prefabs), end
+    """The cheapest join whose line is not on the lane yet."""
+    for cost, index, end in joins:
+        if index in seen:
+            continue
+        pid = _prefab_id(near.lines[index])
+        return cost, index, pid, _stops(pid, prefabs), end
+    return None
 
 
 def _stops(pid: int | None, prefabs: list[int]) -> bool:
@@ -595,25 +623,36 @@ def _closest(
     x: float,
     z: float,
 ) -> tuple[float | None, int, float]:
-    best_d: float | None = None
+    if len(pts) < 2:
+        return None, 0, 0.0
+    best_d = bound2 = math.inf
     best_i = 0
     best_t = 0.0
-    for i in range(len(pts) - 1):
-        ax, az = pts[i][0], pts[i][1]
-        bx, bz = pts[i + 1][0], pts[i + 1][1]
+    a = pts[0]
+    ax, az = a[0], a[1]
+    for i in range(1, len(pts)):
+        b = pts[i]
+        bx, bz = b[0], b[1]
         sx = bx - ax
         sz = bz - az
+        ex = x - ax
+        ez = z - az
         length2 = sx * sx + sz * sz
-        if length2 < 1e-12:
-            d = math.hypot(x - ax, z - az)
-            t = 0.0
-        else:
-            t = max(0.0, min(1.0, ((x - ax) * sx + (z - az) * sz) / length2))
-            d = math.hypot(x - (ax + t * sx), z - (az + t * sz))
-        if best_d is None or d < best_d:
-            best_d = d
-            best_i = i
-            best_t = t
+        t = 0.0
+        if length2 >= 1e-12:
+            t = (ex * sx + ez * sz) / length2
+            t = 0.0 if t <= 0.0 else 1.0 if t > 1.0 else t
+            ex = x - (ax + t * sx)
+            ez = z - (az + t * sz)
+        # The exact distance only for a segment that can still be the nearest.
+        if ex * ex + ez * ez <= bound2:
+            d = math.hypot(ex, ez)
+            if d < best_d:
+                best_d = d
+                best_i = i - 1
+                best_t = t
+                bound2 = d * d * (1.0 + 1e-9)
+        ax, az = bx, bz
     return best_d, best_i, best_t
 
 

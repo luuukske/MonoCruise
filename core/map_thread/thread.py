@@ -15,6 +15,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from core.feature_needs import map_needed, pace, target_routes_needed
 from core.road_layout.ego_route import EgoRouter, LaneRoute
 from core.road_layout.game_map import GameMap, GameMapOpener, LaneWindow, WindowBuild
 from core.road_layout.target_path import TargetRouter
@@ -109,6 +110,11 @@ class MapThread(BaseThread):
         if not _enabled():
             self._drop("off")
             return
+        needed = map_needed()
+        pace(self, resting=not needed)
+        if not needed:
+            self._drop("resting")
+            return
         game = _running_game()
         pose = _ego_pose()
         if not game or pose is None:
@@ -126,7 +132,7 @@ class MapThread(BaseThread):
         if not self._window_step(x, z):
             return
         route = self._router.step(self._window, x, y, z, fwd_x, fwd_z)
-        targets = self._target_routes(x, z, fwd_x, fwd_z)
+        targets = self._target_routes(x, z, fwd_x, fwd_z) if target_routes_needed() else {}
         self._publish(MapSnapshot(
             "ready", self._game, self._window, route, x, z, time.monotonic(), targets, self._tmp_on,
         ))
@@ -371,6 +377,7 @@ class MapThread(BaseThread):
     def _drop(self, status: str) -> None:
         if self._status != status:
             self._router.reset()
+            self._targets = TargetRouter()
         self._publish(MapSnapshot(status))
 
     def _log_status(self, text: str) -> None:

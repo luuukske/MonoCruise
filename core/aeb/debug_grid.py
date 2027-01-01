@@ -53,13 +53,20 @@ def draw_ground_markers(
         i0, i1, j0, j1 = span(step)
     major_every = max(1, round(STEP_MAJOR_M / step))
 
+    # The projection is affine, so three points give the whole lattice.
+    ox, oy = project(i0 * step, j0 * step)
+    ux, uy = project((i0 + 1) * step, j0 * step)
+    vx, vy = project(i0 * step, (j0 + 1) * step)
+    ux, uy, vx, vy = ux - ox, uy - oy, vx - ox, vy - oy
+    right, bottom = w + 4.0, h + 4.0
     minor: list[tuple[float, float]] = []
     major: list[tuple[float, float]] = []
     for i in range(i0, i1 + 1):
-        wx = i * step
+        rx, ry = ox + (i - i0) * ux, oy + (i - i0) * uy
         for j in range(j0, j1 + 1):
-            sx, sy = project(wx, j * step)
-            if not (-4.0 <= sx <= w + 4.0 and -4.0 <= sy <= h + 4.0):
+            sx = rx + (j - j0) * vx
+            sy = ry + (j - j0) * vy
+            if not (-4.0 <= sx <= right and -4.0 <= sy <= bottom):
                 continue
             is_major = i % major_every == 0 and j % major_every == 0
             (major if is_major else minor).append((sx, sy))
