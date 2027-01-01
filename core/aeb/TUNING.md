@@ -111,6 +111,12 @@ instance to `build_pipeline(cal)` or `evaluate_frame(frame, cal)`.
 | `trapped_crosser_max_speed_ms` / `_range_m` | 6.0 m/s / 60 m | Scope. No speed cap: +6 positives, +15 FP, mostly oncoming trucks in a bend |
 | `trapped_crosser_brake_ms2` / `_accel_ms2` / `_horizon_s` | 4.0 / 2.0 m/s² / 2.5 s | Hardest pedal its driver is credited with, and how far ahead it is checked. 6 / 3 recovered 2 fewer positives for 2 fewer FP without the cap |
 | `trapped_crosser_confirm_s` | 0.20 s | Engage confirm for a trapped crosser instead of the oblique one |
+| `adjacent_settle_enabled` | true | A mover beside ego's path is dropped while it can still straighten up there (false: no such stage) |
+| `adjacent_settle_ms2` / `_slower_ms2` | 4.0 / 3.0 m/s² | Sideways accel its driver is credited with, and the same for a vehicle slower than ego. Higher drops more |
+| `adjacent_settle_min_dot` / `_min_speed_ms` | 0.7 / 1.0 m/s | Scope: within 45 degrees of ego's heading, moving |
+| `adjacent_settle_slower_ms` / `_crawl_ms` | 1.5 / 4.0 m/s | Ego closing at least this fast: a vehicle under the crawl speed is judged as before |
+| `adjacent_settle_enter_s` / `_min_rate_ms` / `_miss_m` | 2.5 s / 0.6 m/s / 2.7 m | Also kept when slower than ego: enters ego's path within this time, moving across at least this fast, on a measured line this close |
+| `crash_keep_range_m` / `_lat_m` | 40 / 5.85 m | A moving vehicle in a confirmed crash this far ahead and to the side is never dropped as out of lane or steerable round (0 range: off) |
 | `co_same_turn_lookahead_scale` | 0.5 | Extended lookahead fraction of horizon |
 | `diverge_dip_samples` | 8 | `_is_approaching` window samples for the in-lane pass-through dip check |
 | `aeb_engage_confirm_s` | 0.06 s | Sustained-qualification wait for near-certain engagement entries (3rd tick at 30 Hz) |

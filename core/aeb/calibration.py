@@ -219,6 +219,10 @@ class AEBCalibration:
     out_of_lane_mover_los_scan: bool = True
     out_of_lane_mover_bypass_min_kmh: float = 30.0
     out_of_lane_mover_bypass_min_dot: float = 0.85
+    # A moving co-directional body in a confirmed crash this far ahead (m, 0 off) and to the side
+    # (1.5 lanes) is never dropped as out of lane or steerable round (README Crash beside ego).
+    crash_keep_range_m: float = 40.0
+    crash_keep_lat_m: float = 5.85
     # Keep a body beside ego whose measured miss is under this (m, 0 off), not opening,
     # inside the range (README OutOfLaneParallelFilter, LOS keep).
     out_of_lane_los_keep_m: float = 1.95
@@ -438,6 +442,19 @@ class AEBCalibration:
     trapped_crosser_accel_ms2: float = 2.0
     trapped_crosser_horizon_s: float = 2.5
     trapped_crosser_confirm_s: float = 0.20
+
+    # A mover beside ego's path is no threat while this much sideways accel still keeps it there
+    # (README Adjacent settle), unless ego closes on it this fast and it is near certain to hit.
+    adjacent_settle_enabled: bool = True
+    adjacent_settle_ms2: float = 4.0
+    adjacent_settle_min_dot: float = 0.7
+    adjacent_settle_min_speed_ms: float = 1.0
+    adjacent_settle_slower_ms: float = 1.5
+    adjacent_settle_slower_ms2: float = 3.0
+    adjacent_settle_crawl_ms: float = 4.0
+    adjacent_settle_enter_s: float = 2.5
+    adjacent_settle_min_rate_ms: float = 0.6
+    adjacent_settle_miss_m: float = 2.7
 
     # Clearance-based required decel (README continuous-decel). False restores
     # the pre-clearance relative-frame path and is how the corpus is A/B'd.

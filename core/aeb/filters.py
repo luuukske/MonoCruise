@@ -884,6 +884,15 @@ class TmpCrossTrafficFilter:
         return best
 
 
+def crashing_ahead(ctx: FilterContext, cal: AEBCalibration) -> bool:
+    """A moving vehicle in a confirmed crash ahead, going ego's way in ego's lane or the one beside:
+    no stage may count on its path or on ego steering round it (README Crash beside ego)."""
+    return (getattr(ctx.v, "crash_confirmed", False) and ctx.co_directional
+            and ctx.abs_v_speed >= cal.sweep_pass_max_target_speed
+            and 0.0 < ctx.dx * ctx.ego_fwd_x + ctx.dz * ctx.ego_fwd_z <= cal.crash_keep_range_m
+            and abs(-ctx.dx * ctx.ego_fwd_z + ctx.dz * ctx.ego_fwd_x) <= cal.crash_keep_lat_m)
+
+
 class OutOfLaneParallelFilter:
     """Adjacent/roadside traffic whose centre never enters ego lane over horizon (README)."""
     name = "OutOfLaneParallelFilter"
@@ -899,6 +908,8 @@ class OutOfLaneParallelFilter:
         if not (ctx.co_directional or stationary):
             return _PASS
         if ctx.v.id in ctx.latched_threat_ids:
+            return _PASS
+        if crashing_ahead(ctx, cal):
             return _PASS
         # Parked clear of ego's track by the map: a sweep of ego's arc does not put it in the lane.
         # A stopped body cuts nothing in, so the map may outrank the follow flag (README lane clear).
@@ -1082,6 +1093,8 @@ class EgoEvasionFilter:
         if ctx.v.id in ctx.latched_threat_ids:
             return _PASS
         cal = self._cal
+        if crashing_ahead(ctx, cal):
+            return _PASS
         target_moving = any(a.speed > 0.5 for a in ctx.all_target_arcs)
         # Moving oncoming belongs to OppositeLaneFilter; a stationary target
         # facing ego is a parked obstacle, so it runs the check (README).
@@ -1145,6 +1158,7 @@ class EgoEvasionFilter:
 def build_pipeline(cal: AEBCalibration) -> list:
     """Return the ordered list of filter stage instances."""
     # Local import: the gate module builds on this one (README avoidability gate).
+    from core.aeb.adjacent_settle import AdjacentSettleFilter
     from core.aeb.avoidability import AvoidabilityGate
     from core.aeb.bend_chain import BendChainFilter
     from core.aeb.bend_pose import BendPoseFilter
@@ -1172,5 +1186,6 @@ def build_pipeline(cal: AEBCalibration) -> list:
         TightTurnFilter(cal),
         EgoEvasionFilter(cal),
         *map_lane_stages(cal),
+        AdjacentSettleFilter(cal),
     ]
 

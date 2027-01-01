@@ -274,6 +274,7 @@ what ACC uses.
 | `core/aeb/filters.py` | Named filter pipeline: the stage classes + `FilterContext` + `build_pipeline()`. |
 | `core/aeb/one_euro.py` | `OneEuroFilter`, the low-pass on each target's blended curvature (§1). |
 | `core/aeb/mover_scan.py` | `scan_arcs`: the arcs and horizons `OutOfLaneParallelFilter` scans for lane entry (§3, mover lane-entry scan). |
+| `core/aeb/adjacent_settle.py` | `AdjacentSettleFilter`, the last stage: a mover beside ego's path that can still straighten up there (§3, Adjacent settle). |
 | `core/aeb/overlap_ghosts.py` | `OverlapGhostHold`: bodies deep inside ego, skipped as ghosts until they separate (§4). |
 | `core/aeb/avoidability.py` | `AvoidabilityGate`, which ends a guess-based drop of a parked body at the braking deadline (§3, Avoidability gate). |
 | `core/aeb/trapped_crosser.py` | `trapped_crosser`: a slow TMP crosser no pedal takes out of ego's way (§3, Trapped crosser). |
@@ -314,6 +315,7 @@ pass, the vehicle enters collision evaluation.
 | `LaneKeepFilter` | Map only: a mover following its own map lane, whose lane stays clear of ego's track (Map lane rules) |
 | `TargetFollowFilter` | Map only: a mover following its own map lane, judged on its lane-following path against ego's corridor (Target follow) |
 | `LaneJoinFilter` | Map only: a mover heading for the lane beside ego's that can still stop on its centre (Lane join) |
+| `AdjacentSettleFilter` | Mover beside ego's path whose driver can still straighten up before touching it, unless ego runs up on it and a hit is near certain (Adjacent settle) |
 
 `OutOfLaneParallelFilter`, `SweepPassFilter`, both corner-entry stages and
 `BendChainFilter` run inside `AvoidabilityGate` (see "Avoidability gate" below).
@@ -1208,6 +1210,71 @@ corpus run and Lukas's review.
 
 Cost: 0.3 ms median and under 2 ms worst per call, only for a body that already passed
 every cheaper test. Enforced by `tests/aeb/test_trapped_crosser.py`.
+
+### Adjacent settle
+
+`AdjacentSettleFilter` (`core/aeb/adjacent_settle.py`, `adjacent_settle_enabled`), the last
+stage, 2026-12-31. Asked for by Lukas, confirmed in game 2027-01-01: people get brakes for
+driving next to someone, and AEB should act only when a hit is almost certain, not on small
+movements. The case is `82a142b4`: a truck 3.9 to 4.6 m to the side with over 1 m of clear
+room twitched its steering for 0.2 s, and the arc carried that twitch into ego's lane.
+
+A mover within 45 degrees of ego's heading is dropped while its whole rig is still beside
+ego's path and `adjacent_settle_ms2` (4 m/s^2) sideways would keep it there:
+`rate^2 / (2 x 4) < gap`. The gap is the smallest clearance of any body corner to ego's path
+(corners behind ego's rear do not count). The rate is the vehicle's heading against the
+tangent of ego's path where it is; a rate off its position track read 6 to 20 m/s whenever
+ego's curvature estimate jittered. Latched and crash-confirmed bodies are never dropped.
+
+That alone (first version) lost 16 brakes on real hits, and Lukas reviewed them: genuine losses.
+What they share and most false brakes lack is that ego runs up on the vehicle. So with ego
+at least `adjacent_settle_slower_ms` (1.5 m/s) faster it stays a threat when any of these holds:
+
+- it crawls (under `adjacent_settle_crawl_ms`, 4 m/s);
+- staying out needs `adjacent_settle_slower_ms2` (3 m/s^2) or more;
+- it moves across at `adjacent_settle_min_rate_ms` (0.6 m/s) or more, reaches ego's path
+  within `adjacent_settle_enter_s` (2.5 s), and its measured miss is within
+  `adjacent_settle_miss_m` (2.7 m) or unknown.
+
+Measured with the map on every clip where the stage can act:
+
+| | Before | First version | This one |
+|---|---|---|---|
+| Labelled false-brake clips braking for a neighbour | 76 | 17 | 31 (14 of them shorter) |
+| Positives losing their brake, of 2321 | | 66 | 31 |
+| of those, ego would have been hit | | 16 | 2 (`39d96205`, `dcd938bf`) |
+
+50 of 287 unlabelled clips go silent and 43 get shorter. 41 positives brake later, median 0.17 s,
+at most 1.34 s. Nothing new brakes. Of the 31 lost, 22 never entered ego's path and 6 entered it without
+contact, among them `2d4d8028` (severity 5, passing ego faster than it drives). The first brake
+of `993fdee4` goes too; its second, the real one, needs "Crash beside ego" below. Without the map 63 false-brake clips go silent and 43 positives are lost, 8 of them
+hits. The limits were picked on the same clips they were scored on.
+
+Measured and not kept: "ignore it until it is in ego's path" (half again as many hits lost for
+a few more false brakes), one lower limit of 2 m/s^2 for everyone (loses more of the reviewed
+clips and clears no more), a 1.5 s entry time (`3b5467f1` lost) and no crawl exemption
+(`68f3189a` and `7e4ac845` lost). Enforced by `tests/aeb/test_adjacent_settle.py`.
+
+### Crash beside ego
+
+`crashing_ahead` in `core/aeb/filters.py`, 2026-12-31, driven 2027-01-01, the crash case itself seen in replay only. In `993fdee4`
+(severity 5) trucks ahead in the next lane collided and swung across ego's path.
+AEB held them only because an earlier brake for driving beside one had latched it. Adjacent
+settle removed that brake, and then `OutOfLaneParallelFilter` (its arc keeps it out of ego's lane)
+and `EgoEvasionFilter` (ego can steer round it) dropped the crashing trucks. Lukas called that
+a serious issue.
+
+Both guesses mean nothing in a crash. So neither stage drops a body that is
+`crash_confirmed`, still moving, going ego's way, up to `crash_keep_range_m` (40 m) ahead and
+`crash_keep_lat_m` (5.85 m, 1.5 lanes) to the side. It still has to be on a collision course
+and meet every engagement test.
+
+Measured on 5163 labelled clips without the map: 9 changed, all positives. `993fdee4` brakes at
+5.66 s, `719fab36` brakes where it did not, five brake up to 0.4 s earlier, and no false brake is
+added. The map replay of the 202 clips it touches agrees. Of 1780 unlabelled clips none starts
+braking; 5 that braked already brake longer. Without the side limit a crash two lanes over braked
+(`2a0b71f5`, labelled false, severity 5) and two positives braked 0.6 to 0.7 s before their
+window. Enforced by `tests/aeb/test_crash_beside_ego.py`.
 
 ### Road-bent trajectories
 
